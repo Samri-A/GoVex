@@ -24,6 +24,67 @@
   const debounceTimers = new Map();
   const pendingEls = new Map();
 
+  const pendingIntents = new Map(); // Sent events in seq order, until the server acknowledges them
+  const confirmedText = new Map(); // Text to put back before applying a server patch
+
+  function restoreEchoes() {
+    for (const [el, text] of confirmedText) el.textContent = text;
+    confirmedText.clear();
+  }
+
+  function showEcho(el, value) {
+    if (el.textContent === value) return;
+    confirmedText.set(el, el.textContent);
+    el.textContent = value;
+  }
+
+  // Replay only the clicks or edits still pending for this flow and item.
+  function pendingValue(key, text) {
+    let value;
+    for (const intent of pendingIntents.values()) {
+      if (intent.key !== key) continue;
+      value = intent.apply(value ?? text, intent.arg, goxIntentBits);
+    }
+    return value;
+  }
+
+  function drawEchoes() {
+    if (!pendingIntents.size) return;
+    const predicted = new Map();
+    for (const el of root.querySelectorAll("[data-gox-echo-value]")) {
+      if (instanceOf(el) || el.children.length) continue;
+      const key = el.dataset.goxEchoValue;
+      if (!predicted.has(key)) {
+        try {
+          const value = pendingValue(key, el.textContent);
+          if (value === undefined) continue;
+          predicted.set(key, value);
+        } catch {
+          continue; // A script may have replaced the number this intent reads.
+        }
+      }
+      showEcho(el, predicted.get(key));
+    }
+    for (const el of root.querySelectorAll("[data-gox-echo-view]")) {
+      if (instanceOf(el) || el.children.length) continue;
+      const [id, key] = el.dataset.goxEchoView.split(" ");
+      if (predicted.has(key) && Object.hasOwn(goxIntents, id)) {
+        showEcho(el, goxIntents[id](predicted.get(key), "", goxIntentBits));
+      }
+    }
+  }
+
+  function predictEvent(el, event, payload) {
+    if (pageGen < 0 || typeof goxIntents === "undefined") return;
+    const binding = el.getAttribute("data-gox-echo-" + event);
+    if (!binding) return;
+    const [id, key] = binding.split(" ");
+    if (!key || !Object.hasOwn(goxIntents, id)) return;
+    restoreEchoes();
+    pendingIntents.set(payload.seq, { key, apply: goxIntents[id], arg: payload.value ?? "" });
+    drawEchoes();
+  }
+
   // Mark an event's trigger as pending until the server acknowledges its seq,
   // so apps can show loading/disabled states with [data-gox-pending] in pure CSS.
   function markPending(el, seq) {
@@ -309,8 +370,13 @@
       if (typeof msg.ack === "number" && msg.ack > lastAck) {
         lastAck = msg.ack;
         clearPendingThroughAck();
+        for (const seq of pendingIntents.keys()) {
+          if (seq <= lastAck) pendingIntents.delete(seq);
+        }
       }
       if (msg.type === "ack") {
+        restoreEchoes();
+        drawEchoes();
         // Nothing changed in the HTML, but a handler may have put back a bound value. A
         // sent value alone is not enough: "-" in a number field must stay while typing.
         if (lastEventSeq > restoredSeq && lastAck >= lastEventSeq) {
@@ -346,6 +412,8 @@
           return;
         }
         const applyPatch = () => {
+          restoreEchoes();
+          if (msg.nav) pendingIntents.clear();
           pageGen = msg.gen || 0;
           if (typeof msg.title === "string" && msg.title !== "" && document.title !== msg.title) {
             document.title = msg.title;
@@ -382,6 +450,7 @@
           stopped = false;
           shownHTML = html;
           runComponents();
+          drawEchoes();
           if (msg.nav) {
             handleRouteNavigation(msg.title);
           }
@@ -448,6 +517,8 @@
 
     ws.onclose = async () => {
       clearAllPending();
+      restoreEchoes();
+      pendingIntents.clear();
       if (isDev) {
         // In `govex dev`, if the rebuild failed, reload immediately to show the Error Overlay
         try {
@@ -469,13 +540,14 @@
     };
   }
 
-  function send(payload) {
+  function send(payload, element, event) {
     if (ws && ws.readyState === WebSocket.OPEN) {
       if (payload.type === "event") {
         payload.gen = pageGen;
         lastEventSeq = payload.seq;
       }
       ws.send(JSON.stringify(payload));
+      if (element) predictEvent(element, event, payload);
     }
   }
 
@@ -664,7 +736,7 @@
     if (target.hasAttribute("data-gox-on-input")) {
       const id = target.getAttribute("data-gox-on-input");
       markPending(target, seq);
-      send({ type: "event", id, value: val, seq, binds: collectBinds(root, seq) });
+      send({ type: "event", id, value: val, seq, binds: collectBinds(root, seq) }, target, "input");
       return;
     }
     if (target.hasAttribute("data-gox-live")) {
@@ -719,7 +791,7 @@
       if (runLocally(srvTarget, id)) return;
       const seq = ++clientSeq;
       markPending(srvTarget, seq);
-      send({ type: "event", id, seq, binds: collectBinds(root, seq) });
+      send({ type: "event", id, seq, binds: collectBinds(root, seq) }, srvTarget, "click");
     }
   });
 
@@ -747,7 +819,7 @@
     if (runLocally(form, id)) return;
     const seq = ++clientSeq;
     markPending(form, seq);
-    send({ type: "event", id, seq, binds: collectBinds(root, seq) });
+    send({ type: "event", id, seq, binds: collectBinds(root, seq) }, form, "submit");
   });
 
   // Delegated input handler for client @js, onInput={...}, and debounced bind:live={...}
@@ -818,7 +890,7 @@
       target.__goxLastSent = val;
       target.__goxSentSeq = seq;
       markPending(target, seq);
-      send({ type: "event", id, value: val, seq, binds: collectBinds(root, seq) });
+      send({ type: "event", id, value: val, seq, binds: collectBinds(root, seq) }, target, "change");
       return;
     }
     if (target.hasAttribute("data-gox-live") && target.__goxLastSent !== val) {
@@ -853,7 +925,7 @@
       const payload = { type: "event", id, seq, binds: collectBinds(root, seq) };
       if (withKey) payload.value = e.key;
       markPending(target, seq);
-      send(payload);
+      send(payload, target, name);
     });
   }
   delegateEvent("keydown", "keydown", true);

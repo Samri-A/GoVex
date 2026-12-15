@@ -142,6 +142,10 @@ type compiler struct {
 	routerImportAlias string
 	evtCounter        int
 	childCounter      int
+	intentFuncs       map[string]string
+	intentComponent   string
+	actionFactories   map[string]map[string]intentAction
+	flowActions       map[string]map[string]intentAction
 	stateNames        map[string]bool
 	boolStates        map[string]bool
 	numericStates     map[string]string // bound state name -> "int" | "int64" | "float64"
@@ -195,6 +199,7 @@ func (c *compiler) compile() ([]byte, error) {
 		body.WriteByte('\n')
 	}
 
+	c.actionFactories = c.localIntentActions()
 	for _, comp := range c.file.Components {
 		c.buf.Reset()
 		c.evtCounter = 0

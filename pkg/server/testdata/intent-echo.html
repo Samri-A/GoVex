@@ -1,0 +1,71 @@
+<!doctype html>
+<!-- Open this page in a browser. PASS means pending edits follow their row through patches and roll back on disconnect. -->
+<meta charset="utf-8">
+<title>Keyed flow intent reconciliation</title>
+<div id="gox-root"></div>
+<output id="result">running</output>
+<script>
+  const goxIntentBits = 64;
+  const goxIntents = {
+    add: (value, event, bits) => String(BigInt.asIntN(bits, BigInt(value) + 2n)),
+    cost: (value) => String(BigInt(value) * 3n),
+    set: (value, event) => event,
+  };
+  const root = document.getElementById("gox-root");
+  const row = (id, n) => `<section data-gox-key="${id}"><button data-gox-on-click="add-${id}" data-gox-echo-click="add ${id}">+</button><span data-gox-echo-value="${id}">${n}</span><b data-gox-echo-view="cost ${id}">${n * 3}</b></section>`;
+  const search = '<input data-gox-live="0" data-gox-on-input="edit" data-gox-echo-input="set query"><span data-gox-echo-value="query"></span>';
+  root.innerHTML = row("tea", 2) + row("coffee", 1) + search;
+  let socket;
+  const sent = [];
+  window.WebSocket = class {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() { socket = this; }
+    send(text) { sent.push(JSON.parse(text)); }
+  };
+</script>
+<script src="../client.js"></script>
+<script>
+  (async () => {
+    const result = document.getElementById("result");
+    const tea = root.querySelector('[data-gox-key="tea"]');
+    const click = () => tea.querySelector("button").click();
+    const last = () => sent.at(-1).seq;
+    const reply = (msg) => socket.onmessage({ data: JSON.stringify(msg) });
+    const patch = (html, ack) => reply({ type: "patch", html, ack });
+    function check(ok, hint) { if (!ok) throw new Error(hint); }
+    function expect(n) {
+      check(tea.querySelector("span").textContent === String(n), "quantity " + n);
+      check(tea.querySelector("b").textContent === String(n * 3), "cost for " + n);
+    }
+    try {
+      click();
+      expect(4);
+      const first = last();
+      click();
+      expect(6);
+      const second = last();
+      check(second > first && sent.length === 2, "two server events");
+      await patch(row("coffee", 3) + row("tea", 4) + search, first);
+      check(root.children[1] === tea, "keyed morph should preserve tea");
+      expect(6);
+      await reply({ type: "ack", ack: second });
+      expect(4);
+      click();
+      await patch(row("coffee", 3) + row("tea", 8) + search, second);
+      expect(10);
+      await patch(row("coffee", 3) + search, second);
+      check(!tea.isConnected && root.querySelector("span").textContent === "3", "removed item");
+      await reply({ type: "ack", ack: last() });
+      const input = root.querySelector("input");
+      input.value = "green tea";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      check(root.lastElementChild.textContent === "green tea", "input argument");
+      await socket.onclose();
+      check(root.lastElementChild.textContent === "", "disconnect rollback");
+      result.textContent = "PASS";
+    } catch (error) {
+      result.textContent = `FAIL: ${error.message}`;
+    }
+  })();
+</script>

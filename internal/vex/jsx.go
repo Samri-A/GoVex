@@ -49,6 +49,16 @@ func (c *compiler) emitElement(w *bytes.Buffer, el *parser.ElementNode) error {
 
 	fmt.Fprintf(w, "\t\tif _, err := io.WriteString(w, %q); err != nil { return err }\n", "<"+el.Tag)
 
+	if len(c.flowActions) > 0 && len(el.Children) == 1 {
+		if expr, ok := el.Children[0].(*parser.ExprNode); ok {
+			switch el.Tag {
+			case "script", "style", "title", "textarea", "option":
+			default:
+				c.emitFlowText(w, expr.Expr)
+			}
+		}
+	}
+
 	var hasDynStyle bool
 	var styleExpr string
 	classExpr := `""`
@@ -337,6 +347,7 @@ func (c *compiler) emitAttr(w *bytes.Buffer, attr parser.Attr) error {
 			c.evtCounter++
 			eventName := strings.ToLower(strings.TrimPrefix(attr.Name, "on"))
 			paramName, handlerCall := translateEventHandler(attr.Value)
+			c.emitIntent(w, eventName, paramName, handlerCall)
 			fmt.Fprintf(w, "\t\t__evtID_%d := ctx.NextEventID()\n", c.evtCounter)
 			if paramName != "" {
 				fmt.Fprintf(w, "\t\tctx.RegisterHandler(__evtID_%d, func(__args []any) { %s := \"\"; if len(__args) > 0 { if __v, ok := __args[0].(string); ok { %s = __v } }; %s })\n",

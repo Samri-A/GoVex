@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"sync"
+	"sync/atomic"
 
 	goxrt "github.com/newoxanamerym/GoVex/pkg/runtime"
 )
@@ -11,14 +12,17 @@ import (
 // Controller exposes built-in mutation and batching primitives (`Ctrl` namespace)
 // separated from user state fields (`Data`) and custom business actions (`Actions`).
 type Controller[S any] struct {
-	get     func() S
-	set     func(S)
-	mutate  func(func(*S))
-	reset   func()
-	batch   func(func())
-	step    func(redo bool) bool
-	canStep func(redo bool) bool
+	intentID uint64
+	get      func() S
+	set      func(S)
+	mutate   func(func(*S))
+	reset    func()
+	batch    func(func())
+	step     func(redo bool) bool
+	canStep  func(redo bool) bool
 }
+
+var nextIntentID atomic.Uint64
 
 // Get returns a fresh snapshot of the current flow state.
 func (c Controller[S]) Get() S {
@@ -65,6 +69,11 @@ type Handle[S any] struct {
 	sync func() S
 }
 
+// FlowIntentSource identifies the flow and its state type for client predictions.
+func (h *Handle[S]) FlowIntentSource() (uint64, reflect.Type) {
+	return h.Ctrl.intentID, reflect.TypeFor[S]()
+}
+
 // Sync refreshes Data from the underlying vault or shared store.
 // Vex inserts Sync() automatically at the beginning of every component render.
 func (h *Handle[S]) Sync() {
@@ -83,6 +92,11 @@ type ActionHandle[S, A any] struct {
 	Actions A
 	mu      sync.Mutex
 	sync    func() S
+}
+
+// FlowIntentSource identifies the flow and its state type for client predictions.
+func (h *ActionHandle[S, A]) FlowIntentSource() (uint64, reflect.Type) {
+	return h.Ctrl.intentID, reflect.TypeFor[S]()
 }
 
 // Sync refreshes Data from the underlying vault or shared store.
@@ -136,6 +150,7 @@ type sharedSubscription struct {
 
 // Flow represents a decentralized, session-isolated (or opt-in shared) reactive state container.
 type Flow[S any] struct {
+	intentID   uint64
 	name       string
 	initial    S
 	maxHistory int
@@ -195,6 +210,7 @@ func newFlow[S any](
 	eq func(prev, next S) bool,
 ) *Flow[S] {
 	f := &Flow[S]{name: name, initial: cloneValue(initial), maxHistory: maxSteps, equal: eq}
+	f.intentID = nextIntentID.Add(1)
 	if shared {
 		f.shared = f.newCell()
 		f.subs = make(map[*goxrt.Context]*sharedSubscription)
@@ -396,7 +412,8 @@ func (f *Flow[S]) boundController(
 	afterWrite func(),
 ) Controller[S] {
 	return Controller[S]{
-		get: read,
+		intentID: f.intentID,
+		get:      read,
 		set: func(next S) {
 			f.setFor(ctx, next)
 			afterWrite()

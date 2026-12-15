@@ -14,14 +14,14 @@ import (
 	"sync"
 )
 
-// Components that `govex build --client-js` translated to JavaScript. Generated code
-// registers them, and client.js runs them in the browser.
+// Generated code registers client components and flow intents here for client.js.
 var clientComponents struct {
 	sync.RWMutex
 	runtime string
 	script  string // Built on first use
 	names   map[reflect.Type]string
 	js      map[string]string // By name
+	intents map[string]string // Pure flow intent functions by content hash
 }
 
 // RegisterClient is called by generated code. js is a JavaScript function that returns the
@@ -51,12 +51,12 @@ func RegisterClient(comp Component, name, js, runtime string, styles ...any) {
 	c.runtime, c.script = runtime, ""
 }
 
-// ClientScript returns the script with every registered component, or "" without any.
+// ClientScript returns the registered client components and flow intents, or an empty string.
 func ClientScript() string {
 	c := &clientComponents
 	c.Lock()
 	defer c.Unlock()
-	if c.script == "" && len(c.js) > 0 {
+	if c.script == "" && (len(c.js) > 0 || len(c.intents) > 0) {
 		names := make([]string, 0, len(c.js))
 		for name := range c.js {
 			names = append(names, name)
@@ -66,6 +66,17 @@ func ClientScript() string {
 		b.WriteString(c.runtime + "\nconst goxComponents = {};\n")
 		for _, name := range names {
 			b.WriteString("goxComponents[" + strconv.Quote(name) + "] = " + c.js[name] + ";\n")
+		}
+		if len(c.intents) > 0 {
+			ids := make([]string, 0, len(c.intents))
+			for id := range c.intents {
+				ids = append(ids, id)
+			}
+			sort.Strings(ids)
+			fmt.Fprintf(&b, "const goxIntentBits = %d;\nconst goxIntents = Object.create(null);\n", strconv.IntSize)
+			for _, id := range ids {
+				fmt.Fprintf(&b, "goxIntents[%q] = %s;\n", id, c.intents[id])
+			}
 		}
 		c.script = b.String()
 	}

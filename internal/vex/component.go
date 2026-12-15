@@ -7,6 +7,7 @@ import (
 	goparser "go/parser"
 	"go/token"
 	"os"
+	"sort"
 	"strings"
 
 	"github.com/newoxanamerym/GoVex/internal/parser"
@@ -50,6 +51,15 @@ func (c *compiler) emitComponent(comp *parser.Component) error {
 	c.buf.WriteString("\t\tctx = goxrt.NewContext()\n")
 	c.buf.WriteString("\t}\n")
 	fmt.Fprintf(&c.buf, "\tcomp := &%s{Ctx: ctx}\n\n", structName)
+
+	c.intentComponent = comp.Name
+	c.intentFuncs = make(map[string]string)
+	c.flowActions = make(map[string]map[string]intentAction)
+	for _, fl := range comp.Flows {
+		if !fl.Derived {
+			c.flowActions[fl.Name] = c.actionFactories[strings.TrimSpace(fl.Expr)]
+		}
+	}
 
 	c.stateNames = make(map[string]bool, len(comp.States))
 	c.boolStates = make(map[string]bool, len(comp.States))
@@ -156,6 +166,15 @@ func (c *compiler) emitComponent(comp *parser.Component) error {
 	c.buf.WriteString("\t}\n")
 	c.buf.WriteString("\treturn comp\n")
 	c.buf.WriteString("}\n")
+	funcs := make([]string, 0, len(c.intentFuncs))
+	for js := range c.intentFuncs {
+		funcs = append(funcs, js)
+	}
+	sort.Strings(funcs)
+	for _, js := range funcs {
+		fmt.Fprintf(&c.buf, "var %s = goxrt.RegisterFlowIntent(%q)\n", c.intentFuncs[js], js)
+	}
+
 	return nil
 }
 
