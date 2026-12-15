@@ -1,129 +1,31 @@
 mod pages
 
-import (
-    "govex/router"
-    "website/core/catalog"
-    "website/core/theme"
-)
-
-from "ui" use { ExampleCard }
-from "demos" use { SplitBill, PixelWall }
-
-type chore struct{ Icon, Name, Today, Vex string }
-
-var chores = []chore{
-    {"build", "JavaScript build", "Node, a bundler and the config that joins them", "One command, and one Go binary"},
-    {"click", "Endpoints for every click", "A route, a handler, a fetch call and types on both sides", "A Go function next to the button it belongs to"},
-    {"store", "State library", "A client store kept in step with the server", "State and flows in Go that can be shared or undone"},
-    {"styling", "CSS toolchain", "A preprocessor, its plugins and another config file", "Typed Go styles with breakpoints and dark mode"},
+from "ui" use { 
+        HomeHero, 
+        CommunityBand, 
+        ChoresSection, 
+        WallBand, 
+        PicksSection, 
+        StartSection 
 }
 
-type command struct{ Icon, Line, Does string }
-
-var commands = []command{
-    {"start", "govex init my-app", "Creates a routed project you can run straight away"},
-    {"editors", "govex dev my-app", "Opens it in the browser and reloads when you save"},
-    {"binary", "govex build my-app", "Writes one binary with your assets inside"},
-}
+import "govex/router"
 
 export component Home(nav *router.Nav) {
-    nav.SetMeta("description", "Write web apps in Go. GoVex compiles .gox components into one binary, keeps state on the server and updates the page over a WebSocket.")
-    nav.SetProperty("og:title", "GoVex, web apps written in Go")
-    nav.SetProperty("og:description", "Write the whole web app in Go. One binary, state on the server, and no Node.js to install.")
-    nav.SetProperty("og:image", "https://govex-website.onrender.com/social.png")
-    nav.SetProperty("og:type", "website")
-    nav.SetCanonical("https://govex-website.onrender.com/")
-    return (
-        <div>
-            <section style={theme.Hero}>
-                <div style={theme.HeroRow}>
-                    <div style={theme.HeroText}>
-                        <h1 style={theme.HeroTitle}>Write the whole web app in Go</h1>
-                        <p style={theme.HeroLead}>GoVex compiles .gox components into one Go binary. State lives on the server and the page updates over a WebSocket. There is no Node.js to install.</p>
-                        <div class="actions">
-                            <router.Link to="/docs/getting-started" class="btn ink">Get started<i class="ic ic-arrow-right" aria-hidden="true"></i></router.Link>
-                            <router.Link to="/examples" class="btn ink-line">See it running</router.Link>
-                        </div>
-                    </div>
-                    <img src="/art/mascot.svg" alt="The GoVex gopher riding a letter G" width="590" height="462" style={theme.Mascot} />
-                </div>
-            </section>
-
-            <section style={theme.DemoBand} aria-label="Live demo">
-                <div style={theme.Wrap}>
-                    <div class="panel">
-                        <div style={theme.DemoCols}>
-                            <div style={theme.DemoApp}><SplitBill /></div>
-                            <div class="panel-code">
-                                <p><i class="ic ic-file-code" aria-hidden="true"></i>SplitBill.gox</p>
-                                <pre tabindex="0"><code>{catalog.Excerpt}</code></pre>
-                            </div>
-                        </div>
-                        <wire-log rows="2"></wire-log>
-                    </div>
-                    <p class="static-note">This is the static copy of the site, so the examples do not answer. <a href="https://github.com/newoxanamerym/GoVex/tree/master/website">Run it from a clone</a> to use them.</p>
-                </div>
-            </section>
-
-            <section style={theme.Section}>
-                <h2 style={theme.SectionTitle}>What you stop needing</h2>
-                <table class="chores">
-                    <thead>
-                        <tr><th scope="col">What you set up today</th><th scope="col">What that involves</th><th scope="col">In GoVex</th></tr>
-                    </thead>
-                    <tbody>
-                        @go(for _, c := range chores {
-                            <tr>
-                                <th scope="row"><i class={"px s48 px-" + c.Icon} aria-hidden="true"></i><span>{c.Name}</span></th>
-                                <td>{c.Today}</td>
-                                <td>{c.Vex}</td>
-                            </tr>
-                        })
-                    </tbody>
-                </table>
-            </section>
-
-            <section style={theme.Band}>
-                <div style={theme.BandRow}>
-                    <div style={theme.BandText}>
-                        <h2 style={theme.BandTitle}>Everyone on this page shares one wall</h2>
-                        <p class="band-lead">Paint a square and every open tab sees it. It is one shared flow in Go, with no database and no client store.</p>
-                        <router.Link to="/examples/pixel-wall" class="more">Read its source<i class="ic ic-arrow-right" aria-hidden="true"></i></router.Link>
-                    </div>
-                    <div style={theme.BandWall}><PixelWall /></div>
-                </div>
-            </section>
-
-            <section style={theme.Section}>
-                <div style={theme.TitleRow}>
-                    <h2 style={theme.SectionTitle}>Thirteen small apps, with their source</h2>
-                    <router.Link to="/examples" class="more">All examples<i class="ic ic-arrow-right" aria-hidden="true"></i></router.Link>
-                </div>
-                <div class="picks" style={theme.Picks}>
-                    @go(for _, slug := range []string{"minesweeper", "undo-board", "reading-list"} {
-                        if e, _, _, ok := catalog.Find(slug); ok {
-                            <ExampleCard key={slug} example={e} />
-                        }
-                    })
-                </div>
-            </section>
-
-            <section style={theme.StartRow}>
-                <div style={theme.StartText}>
-                    <h2 style={theme.SectionTitle}>From empty folder to one binary</h2>
-                    <p style={theme.Body}>You need Go 1.22 or newer. GoVex is early and experimental, so expect parts of it to change.</p>
-                </div>
-                <ol class="commands" style={theme.Commands}>
-                    @go(for _, c := range commands {
-                        <li>
-                            <i class={"px s48 on-dark px-" + c.Icon} aria-hidden="true"></i>
-                            <span><code>{c.Line}</code><small>{c.Does}</small></span>
-                            <button type="button" class="copy icon" data-copy={c.Line} aria-label={"Copy " + c.Line}><i class="ic ic-copy" aria-hidden="true"></i></button>
-                        </li>
-                    })
-                </ol>
-            </section>
-            <div style={theme.StartGap}></div>
-        </div>
-    )
+	nav.SetMeta("description", "Write web apps in Go. GoVex compiles .gox components into one binary, keeps state on the server and updates the page over a WebSocket.")
+	nav.SetProperty("og:title", "GoVex, web apps written in Go")
+	nav.SetProperty("og:description", "Write the whole web app in Go. One binary, state on the server, and no Node.js to install.")
+	nav.SetProperty("og:image", "https://govex-website.onrender.com/social.png")
+	nav.SetProperty("og:type", "website")
+	nav.SetCanonical("https://govex-website.onrender.com/")
+	return (
+		<div>
+			<HomeHero />
+			<CommunityBand />
+			<ChoresSection />
+			<WallBand />
+			<PicksSection />
+			<StartSection />
+		</div>
+	)
 }

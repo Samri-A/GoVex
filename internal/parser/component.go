@@ -52,7 +52,10 @@ func (p *parser) parseParams() ([]Param, error) {
 	if !p.consume('(') {
 		return nil, p.errf("expected '(' for component parameters")
 	}
-	raw := p.readUntilMatching('(', ')')
+	raw, err := p.readUntilMatching('(', ')')
+	if err != nil {
+		return nil, err
+	}
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return nil, nil
@@ -89,9 +92,25 @@ func (p *parser) parseComponentBody(comp *Component) error {
 	var goBuf strings.Builder
 	bodyStartLine := p.line
 	depth := 0
+	comp.PlainGoStart = p.pos
+	lastTopLevelLineEnd := p.pos
+	finishPlainGo := func(end int) {
+		if comp.PlainGoEnd == 0 {
+			comp.PlainGoEnd = end
+		}
+	}
+	resumePlainGo := func() {
+		if comp.PlainGoEnd == 0 {
+			comp.PlainGoStart = p.pos
+			lastTopLevelLineEnd = p.pos
+		}
+	}
 
 	for !p.eof() {
 		ch := p.peek()
+		if comp.PlainGoEnd == 0 && ch == '\n' && depth == 0 {
+			lastTopLevelLineEnd = p.pos + 1
+		}
 
 		// Handle comments (preserve in GoLogic)
 		if strings.HasPrefix(p.src[p.pos:], "//") {
@@ -130,6 +149,7 @@ func (p *parser) parseComponentBody(comp *Component) error {
 		// End of component body
 		if ch == '}' {
 			if depth == 0 {
+				finishPlainGo(p.pos)
 				p.advance()
 				raw := goBuf.String()
 				trimmedLeft := strings.TrimLeftFunc(raw, unicode.IsSpace)
@@ -153,6 +173,7 @@ func (p *parser) parseComponentBody(comp *Component) error {
 
 		// Detect @style(...) inside component body
 		if ch == '@' && strings.HasPrefix(p.src[p.pos:], "@style") {
+			finishPlainGo(lastTopLevelLineEnd)
 			startLine := p.line
 			sb, err := p.parseStyleBlock()
 			if err != nil {
@@ -167,6 +188,7 @@ func (p *parser) parseComponentBody(comp *Component) error {
 
 		// Detect @js(...) or @js[Type](...)
 		if ch == '@' && strings.HasPrefix(p.src[p.pos:], "@js") {
+			finishPlainGo(lastTopLevelLineEnd)
 			hasReturn := looksLikeAssignmentBefore(goBuf.String())
 			jsCall, err := p.parseJSCall(hasReturn, false)
 			if err != nil {
@@ -190,6 +212,7 @@ func (p *parser) parseComponentBody(comp *Component) error {
 					return err
 				}
 				comp.States = append(comp.States, st)
+				resumePlainGo()
 				for i := startLine; i < p.line; i++ {
 					goBuf.WriteByte('\n')
 				}
@@ -215,6 +238,7 @@ func (p *parser) parseComponentBody(comp *Component) error {
 					}
 					comp.Derived = append(comp.Derived, d)
 				}
+				resumePlainGo()
 				for i := startLine; i < p.line; i++ {
 					goBuf.WriteByte('\n')
 				}
@@ -230,6 +254,7 @@ func (p *parser) parseComponentBody(comp *Component) error {
 					return err
 				}
 				comp.Flows = append(comp.Flows, fl)
+				resumePlainGo()
 				for i := startLine; i < p.line; i++ {
 					goBuf.WriteByte('\n')
 				}
@@ -247,10 +272,14 @@ func (p *parser) parseComponentBody(comp *Component) error {
 						return err
 					}
 					if depth == 0 {
+						finishPlainGo(wordStart)
 						comp.View = node
+						comp.Return = ReturnSite{Start: wordStart, End: p.pos}
 					} else {
+						finishPlainGo(lastTopLevelLineEnd)
 						p.nextEarlyID++
 						er := EarlyReturn{ID: p.nextEarlyID, View: node, Line: savedLine}
+						er.Return = ReturnSite{Start: wordStart, End: p.pos, Depth: depth}
 						comp.EarlyReturns = append(comp.EarlyReturns, er)
 						fmt.Fprintf(&goBuf, "return __gox_early_%d__", er.ID)
 					}
@@ -271,10 +300,14 @@ func (p *parser) parseComponentBody(comp *Component) error {
 							return p.errf("expected ')' to close return view")
 						}
 						if depth == 0 {
+							finishPlainGo(wordStart)
 							comp.View = node
+							comp.Return = ReturnSite{Start: wordStart, End: p.pos}
 						} else {
+							finishPlainGo(lastTopLevelLineEnd)
 							p.nextEarlyID++
 							er := EarlyReturn{ID: p.nextEarlyID, View: node, Line: parenLine}
+							er.Return = ReturnSite{Start: wordStart, End: p.pos, Depth: depth}
 							comp.EarlyReturns = append(comp.EarlyReturns, er)
 							fmt.Fprintf(&goBuf, "return __gox_early_%d__", er.ID)
 						}
@@ -319,7 +352,10 @@ func (p *parser) parseStateDecl() (StateDecl, error) {
 	}
 	p.skipHorizontalSpace()
 
-	initExpr := p.readLineExpr()
+	initExpr, err := p.readLineExpr()
+	if err != nil {
+		return StateDecl{}, err
+	}
 	return StateDecl{
 		Name: name,
 		Type: strings.TrimSpace(typ.String()),
@@ -347,7 +383,11 @@ func (p *parser) parseDerivedDecl() (DerivedDecl, error) {
 	}
 	p.skipHorizontalSpace()
 
-	expr := strings.TrimSpace(p.readLineExpr())
+	expr, err := p.readLineExpr()
+	if err != nil {
+		return DerivedDecl{}, err
+	}
+	expr = strings.TrimSpace(expr)
 	if expr == "" {
 		return DerivedDecl{}, p.errf("expected expression after '=' in derived declaration %q", name)
 	}
@@ -411,7 +451,11 @@ func (p *parser) parseFlowDecl(derived bool, line int) (FlowDecl, error) {
 		return FlowDecl{}, p.errf("expected '=' in flow declaration %q", name)
 	}
 	p.skipHorizontalSpace()
-	expr := strings.TrimSpace(p.readLineExpr())
+	expr, err := p.readLineExpr()
+	if err != nil {
+		return FlowDecl{}, err
+	}
+	expr = strings.TrimSpace(expr)
 	if expr == "" {
 		return FlowDecl{}, p.errf("expected expression after '=' in flow declaration %q", name)
 	}
@@ -433,7 +477,11 @@ func (p *parser) parseStyleBlock() (StyleBlock, error) {
 	if !p.consume('(') {
 		return StyleBlock{}, p.errf("expected '(' after '@style'")
 	}
-	css := strings.TrimSpace(p.readUntilMatching('(', ')'))
+	css, err := p.readUntilMatching('(', ')')
+	if err != nil {
+		return StyleBlock{}, err
+	}
+	css = strings.TrimSpace(css)
 	return StyleBlock{
 		CSS:  css,
 		Line: line,
@@ -449,7 +497,11 @@ func (p *parser) parseJSCall(hasReturn bool, inlineClient bool) (JSCall, error) 
 
 	returnType := ""
 	if p.consume('[') {
-		returnType = strings.TrimSpace(p.readUntilMatching('[', ']'))
+		raw, err := p.readUntilMatching('[', ']')
+		if err != nil {
+			return JSCall{}, err
+		}
+		returnType = strings.TrimSpace(raw)
 		if returnType != "" {
 			hasReturn = true
 		}
@@ -458,7 +510,11 @@ func (p *parser) parseJSCall(hasReturn bool, inlineClient bool) (JSCall, error) 
 	if !p.consume('(') {
 		return JSCall{}, p.errf("expected '(' after '@js'")
 	}
-	code := strings.TrimSpace(p.readUntilMatching('(', ')'))
+	code, err := p.readUntilMatching('(', ')')
+	if err != nil {
+		return JSCall{}, err
+	}
+	code = strings.TrimSpace(code)
 	vars := extractDollarVars(code)
 
 	p.nextJSID++

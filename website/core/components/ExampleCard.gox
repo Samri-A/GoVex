@@ -3,20 +3,21 @@ mod ui
 import (
     "govex/router"
     "website/core/catalog"
+    "website/core/theme"
 )
 
 // ExampleCard links to an example. A wide example shows its board instead of its icon.
 export component ExampleCard(example catalog.Example) {
     return (
-        <router.Link to={"/examples/" + example.Slug} class="card">
-            <span class={"card-art " + example.Ground}>
+        <router.Link to={"/examples/" + example.Slug} style={theme.Card}>
+            <span class="card-art" style={theme.CardArt(example.Ground)}>
                 @go(if example.Wide {
-                    <img class={"card-board board-" + example.Icon} src={"/art/" + example.Icon + ".svg"} width={example.BoardWidth} height={example.BoardHeight} alt="" />
+                        <img class="card-board" style={theme.CardBoard(example.Icon)} src={"/art/" + example.Icon + ".svg"} width={example.BoardWidth} height={example.BoardHeight} alt="" />
                 })
                 <i class={"px s144 px-" + example.Icon} aria-hidden="true"></i>
             </span>
-            <span class="card-title">{example.Title}<i class="ic ic-arrow-right" aria-hidden="true"></i></span>
-            <span class="card-text">{example.Summary}</span>
+            <span class="card-title" style={theme.CardTitle}>{example.Title}<i class="ic ic-arrow-right" aria-hidden="true"></i></span>
+            <span style={theme.CardText}>{example.Summary}</span>
         </router.Link>
     )
 }

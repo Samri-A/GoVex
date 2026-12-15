@@ -67,6 +67,9 @@ type App struct {
 	reqMu    sync.Mutex
 	inFlight int           // Requests currently being served (HTTP + hijacked WebSocket handlers)
 	idleCh   chan struct{} // Closed + cleared when inFlight drops to zero
+
+	rpcRateMu   sync.Mutex
+	rpcLimiters map[string]*rpcRateEntry
 }
 
 const (
@@ -132,6 +135,7 @@ func (a *App) initRoutes() {
 	a.mux.HandleFunc("/_gox/client.js", a.handleClientJS)
 	a.mux.HandleFunc("/_gox/ws", a.handleWS)
 	a.mux.HandleFunc("/_gox/components.js", a.handleComponentsJS)
+	a.mux.HandleFunc("/_gox/rpc", a.handleRPC)
 }
 
 func (a *App) rebuildHandler() {

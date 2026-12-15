@@ -312,7 +312,7 @@ A huge thank you to everyone who has contributed code, tests, bug fixes, documen
 
 See the full auto-updated roster in [CONTRIBUTORS.md](CONTRIBUTORS.md).
 
-Want to see your name and avatar here? Pick any [`good first issue`](https://github.com/newoxanamerym/GoVex/labels/good%20first%20issue) or [`help wanted`](https://github.com/newoxanamerym/GoVex/labels/help%20wanted) issue, report a bug, or share an idea!
+Want to see your name and avatar here? Star the repo and pick any [`good first issue`](https://github.com/newoxanamerym/GoVex/labels/good%20first%20issue) or [`help wanted`](https://github.com/newoxanamerym/GoVex/labels/help%20wanted) issue, report a bug, or share an idea!
 
 ## License
 

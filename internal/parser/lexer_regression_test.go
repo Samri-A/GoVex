@@ -1,6 +1,9 @@
 package parser
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestIssue166LexerEscapesAndComments(t *testing.T) {
 	t.Run("quoted string escapes", func(t *testing.T) {
@@ -27,7 +30,10 @@ func TestIssue166LexerEscapesAndComments(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			p := &parser{src: tc.src, line: 1}
-			got := p.readUntilMatching('(', ')')
+			got, err := p.readUntilMatching('(', ')')
+			if err != nil {
+				t.Fatal(err)
+			}
 			if got != tc.want {
 				t.Errorf("delimiter matching: got %q, want %q", got, tc.want)
 			}
@@ -42,5 +48,33 @@ func TestIssue166LexerEscapesAndComments(t *testing.T) {
 	}
 	if got := splitTopLevel("a int, b int // trailing", ','); len(got) != 2 {
 		t.Errorf("splitTopLevel with unterminated line comment: got %d parts %q, want 2", len(got), got)
+	}
+}
+
+func TestUnterminatedExpressions(t *testing.T) {
+	const component = "mod app\ncomponent App() {\n"
+	tests := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{"child", component + "return <p>{\nvalue", "line 4: column 6: unexpected EOF, expected '}'"},
+		{"attribute", component + "return <p id={value", "expected '}'"},
+		{"parameter", "mod app\ncomponent App(fn func()", "expected ')'"},
+		{"style", "mod app\n@style(\n", "line 3: column 1: unexpected EOF, expected ')'"},
+		{"JS type", component + "@js[[]string", "expected ']'"},
+		{"JS body", component + "@js(alert(1)", "expected ')'"},
+		{"child literal", component + `return <p>{"text`, "unterminated literal"},
+		{"state literal", component + `state title = "text`, "unterminated literal"},
+		{"derived literal", component + "derived label = `text", "unterminated literal"},
+		{"flow literal", component + "flow initial = 'a", "unterminated literal"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Parse(tt.src)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("Parse() error = %v, want %q", err, tt.want)
+			}
+		})
 	}
 }

@@ -1,6 +1,7 @@
 package modfile
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -48,11 +49,14 @@ func Load(dir string) (*ModFile, error) {
 	path := filepath.Join(absDir, FileName)
 	data, err := os.ReadFile(path)
 	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("modfile: read %s: %w", path, err)
+		}
 		fileName = AltFileName
 		altPath := filepath.Join(absDir, AltFileName)
 		data, err = os.ReadFile(altPath)
 		if err != nil {
-			return nil, fmt.Errorf("modfile: read %s: %w", path, err)
+			return nil, fmt.Errorf("modfile: read %s: %w", altPath, err)
 		}
 	}
 	mf, err := ParseWithName(fileName, string(data))
@@ -108,11 +112,21 @@ func (m *ModFile) Resolve(importPath string) (string, error) {
 		return "", fmt.Errorf("unknown alias %q in %s", alias, m.FileName)
 	}
 
-	resolved := target
+	resolved := filepath.Clean(target)
 	if len(parts) == 2 && parts[1] != "" {
-		resolved = filepath.Join(target, parts[1])
-	} else {
-		resolved = filepath.Clean(target)
+		resolved = filepath.Clean(filepath.Join(target, parts[1]))
+		if rel, err := filepath.Rel(filepath.Clean(target), resolved); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return "", fmt.Errorf("import path %q escapes alias %q in %s", importPath, alias, m.FileName)
+		}
+		for otherAlias, otherTarget := range m.Aliases {
+			if otherAlias == alias {
+				continue
+			}
+			cleanOther := filepath.Clean(otherTarget)
+			if resolved == cleanOther || isNestedSubdir(cleanOther, resolved) {
+				return "", fmt.Errorf("import path %q targets module %q in %s; use %q directly", importPath, otherAlias, m.FileName, otherAlias)
+			}
+		}
 	}
 
 	if m.RootDir != "" && !filepath.IsAbs(resolved) {

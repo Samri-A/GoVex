@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"bufio"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -112,6 +113,78 @@ func (m *goplsManager) ClientFor(goxFilePath string) (*goplsClient, error) {
 	m.clients[projDir] = client
 	m.mu.Unlock()
 	return client, nil
+}
+
+// Only existing clients can own a shadow. Closing a document must not start gopls.
+func (m *goplsManager) closeShadow(goxPath string) {
+	m.mu.Lock()
+	clients := make([]*goplsClient, 0, len(m.clients))
+	for _, c := range m.clients {
+		clients = append(clients, c)
+	}
+	m.mu.Unlock()
+
+	for _, c := range clients {
+		c.shadowsMu.Lock()
+		st := c.shadows[goxPath]
+		if st != nil {
+			delete(c.shadows, goxPath)
+			delete(c.uriToGox, st.shadowURI)
+		}
+		c.shadowsMu.Unlock()
+		if st != nil {
+			c.notify("textDocument/didClose", map[string]any{
+				"textDocument": map[string]any{"uri": st.shadowURI},
+			})
+		}
+	}
+}
+
+type fileEvent struct {
+	URI  string `json:"uri"`
+	Type int    `json:"type"`
+}
+
+func (m *goplsManager) didChangeWatchedFiles(changes []fileEvent) {
+	if len(changes) == 0 {
+		return
+	}
+	m.mu.Lock()
+	clients := make([]*goplsClient, 0, len(m.clients))
+	for _, c := range m.clients {
+		clients = append(clients, c)
+	}
+	m.mu.Unlock()
+
+	for _, c := range clients {
+		c.notify("workspace/didChangeWatchedFiles", map[string]any{
+			"changes": changes,
+		})
+		for _, ch := range changes {
+			if ch.Type == 3 || !strings.HasSuffix(ch.URI, ".go") {
+				continue
+			}
+			p := uriToPath(ch.URI)
+			if p == "" {
+				continue
+			}
+			data, err := os.ReadFile(p)
+			if err != nil {
+				continue
+			}
+			c.notify("textDocument/didOpen", map[string]any{
+				"textDocument": map[string]any{
+					"uri":        ch.URI,
+					"languageId": "go",
+					"version":    1,
+					"text":       string(data),
+				},
+			})
+			c.notify("textDocument/didClose", map[string]any{
+				"textDocument": map[string]any{"uri": ch.URI},
+			})
+		}
+	}
 }
 
 func (m *goplsManager) CloseAll() {
@@ -323,8 +396,13 @@ func (c *goplsClient) sendRaw(v any) {
 func (c *goplsClient) SyncShadow(goxPath, goxURI, goxText string) (string, shadowDoc, error) {
 	doc := buildShadowGo(goxText)
 	pkgDir := sanitizePkgName(doc.Module)
-	base := strings.ToLower(strings.TrimSuffix(filepath.Base(goxPath), ".gox"))
-	shadowPath := filepath.Join(c.workDir, "lsp_shadow", pkgDir, base+"_shadow.go")
+	sourcePath, err := filepath.Rel(filepath.Dir(c.workDir), goxPath)
+	if err != nil {
+		sourcePath = filepath.Clean(goxPath)
+	}
+	key := sha256.Sum256([]byte(filepath.ToSlash(sourcePath)))
+	// Keep older basename-based shadows out of the new Go packages.
+	shadowPath := filepath.Join(c.workDir, "lsp_shadow_v2", pkgDir, fmt.Sprintf("shadow_%x.go", key))
 	shadowURI := pathToFileURI(shadowPath)
 
 	c.shadowsMu.Lock()
@@ -367,6 +445,7 @@ func (c *goplsClient) SyncShadow(goxPath, goxURI, goxText string) (string, shado
 		}
 		_ = os.WriteFile(shadowPath, []byte(doc.Code), 0o644)
 		oldURI := st.shadowURI
+		delete(c.uriToGox, oldURI)
 		st.shadowPath = shadowPath
 		st.shadowURI = shadowURI
 		st.version = 1

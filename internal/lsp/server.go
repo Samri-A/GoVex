@@ -16,11 +16,12 @@ import (
 
 // Server is a lightweight, zero-dependency GoVex Language Server (LSP over JSON-RPC 2.0 stdio).
 type Server struct {
-	in    *bufio.Reader
-	out   io.Writer
-	mu    sync.Mutex
-	docs  map[string]string // URI -> latest document text
-	gopls *goplsManager
+	in              *bufio.Reader
+	out             io.Writer
+	mu              sync.Mutex
+	docs            map[string]string // URI -> latest document text
+	gopls           *goplsManager
+	watchDynamicReg bool
 }
 
 // NewServer creates a new LSP server reading from in and writing to out.
@@ -71,6 +72,18 @@ func (s *Server) Serve() error {
 func (s *Server) handleMessage(msg rpcMessage) bool {
 	switch msg.Method {
 	case "initialize":
+		var initParams struct {
+			Capabilities struct {
+				Workspace struct {
+					DidChangeWatchedFiles struct {
+						DynamicRegistration bool `json:"dynamicRegistration"`
+					} `json:"didChangeWatchedFiles"`
+				} `json:"workspace"`
+			} `json:"capabilities"`
+		}
+		if json.Unmarshal(msg.Params, &initParams) == nil {
+			s.watchDynamicReg = initParams.Capabilities.Workspace.DidChangeWatchedFiles.DynamicRegistration
+		}
 		s.sendResponse(msg.ID, map[string]any{
 			"capabilities": map[string]any{
 				"textDocumentSync": 1, // Full sync
@@ -86,6 +99,41 @@ func (s *Server) handleMessage(msg rpcMessage) bool {
 				"version": "0.2.0",
 			},
 		})
+
+	case "initialized":
+		if s.watchDynamicReg {
+			s.writeJSON(map[string]any{
+				"jsonrpc": "2.0",
+				"id":      "register-watched-files",
+				"method":  "client/registerCapability",
+				"params": map[string]any{
+					"registrations": []map[string]any{
+						{
+							"id":     "gox-go-watchers",
+							"method": "workspace/didChangeWatchedFiles",
+							"registerOptions": map[string]any{
+								"watchers": []map[string]any{
+									{"globPattern": "**/*.go"},
+									{"globPattern": "**/go.mod"},
+									{"globPattern": "**/go.sum"},
+								},
+							},
+						},
+					},
+				},
+			})
+		}
+
+	case "workspace/didChangeWatchedFiles":
+		var p struct {
+			Changes []fileEvent `json:"changes"`
+		}
+		if json.Unmarshal(msg.Params, &p) == nil && s.gopls != nil && len(p.Changes) > 0 {
+			s.gopls.didChangeWatchedFiles(p.Changes)
+			for uri, text := range s.docs {
+				s.publishDiagnostics(uri, text, false)
+			}
+		}
 
 	case "shutdown":
 		if s.gopls != nil {
@@ -141,25 +189,17 @@ func (s *Server) handleMessage(msg rpcMessage) bool {
 			}
 		}
 
-	case "textDocument/completion":
-		var p struct {
-			TextDocument struct {
-				URI string `json:"uri"`
-			} `json:"textDocument"`
-			Position struct {
-				Line      int `json:"line"`
-				Character int `json:"character"`
-			} `json:"position"`
-		}
-		if json.Unmarshal(msg.Params, &p) == nil {
-			items := s.complete(p.TextDocument.URI, p.Position.Line, p.Position.Character)
-			s.sendResponse(msg.ID, map[string]any{
-				"isIncomplete": false,
-				"items":        items,
-			})
+	case "textDocument/didClose":
+		var p struct{ TextDocument struct{ URI string } }
+		if json.Unmarshal(msg.Params, &p) == nil && p.TextDocument.URI != "" {
+			uri := p.TextDocument.URI
+			delete(s.docs, uri)
+			if s.gopls != nil {
+				s.gopls.closeShadow(uriToPath(uri))
+			}
 		}
 
-	case "textDocument/hover":
+	case "textDocument/completion", "textDocument/hover", "textDocument/definition":
 		var p struct {
 			TextDocument struct {
 				URI string `json:"uri"`
@@ -169,22 +209,21 @@ func (s *Server) handleMessage(msg rpcMessage) bool {
 				Character int `json:"character"`
 			} `json:"position"`
 		}
-		if json.Unmarshal(msg.Params, &p) == nil {
-			s.sendResponse(msg.ID, s.hover(p.TextDocument.URI, p.Position.Line, p.Position.Character))
+		if json.Unmarshal(msg.Params, &p) != nil {
+			if len(msg.ID) > 0 {
+				s.sendResponse(msg.ID, nil)
+			}
+			break
 		}
-
-	case "textDocument/definition":
-		var p struct {
-			TextDocument struct {
-				URI string `json:"uri"`
-			} `json:"textDocument"`
-			Position struct {
-				Line      int `json:"line"`
-				Character int `json:"character"`
-			} `json:"position"`
-		}
-		if json.Unmarshal(msg.Params, &p) == nil {
-			s.sendResponse(msg.ID, s.definition(p.TextDocument.URI, p.Position.Line, p.Position.Character))
+		uri, line, col := p.TextDocument.URI, p.Position.Line, p.Position.Character
+		switch msg.Method {
+		case "textDocument/completion":
+			items := s.complete(uri, line, col)
+			s.sendResponse(msg.ID, map[string]any{"isIncomplete": false, "items": items})
+		case "textDocument/hover":
+			s.sendResponse(msg.ID, s.hover(uri, line, col))
+		case "textDocument/definition":
+			s.sendResponse(msg.ID, s.definition(uri, line, col))
 		}
 
 	case "textDocument/codeAction":

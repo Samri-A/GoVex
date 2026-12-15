@@ -98,7 +98,8 @@ type wsSession struct {
 	evalSeq          atomic.Uint64
 	pendingMu        sync.Mutex
 	pending          map[string]chan jsEvalResult
-	done             chan struct{} // Closed when the session handler has returned
+	runDone          chan struct{} // Closed when the session worker exits; nil until it starts
+	done             chan struct{} // Closed after both the worker and connection have been torn down
 }
 
 const (
@@ -197,6 +198,11 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 		ws.drainBeforeClose(wsCloseDrainTimeout)
 		_ = ws.Close()
 		sess.failAllPending(errors.New("websocket disconnected"))
+		// A failed mount never starts the worker. Otherwise keep tracking it
+		// until it stops running component code, even after the socket is closed.
+		if sess.runDone != nil {
+			<-sess.runDone
+		}
 		a.unregisterWSSession(sess)
 		a.activeSessions.Add(-1)
 		close(sess.done)
@@ -227,6 +233,7 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 		sess.setPendingNavigate(target, replace)
 	}
 
+	sess.runDone = make(chan struct{})
 	go sess.run(r.URL.Query().Get("recover") == "1")
 
 	// Heartbeat goroutine: pings client periodically so dead tabs are reaped cleanly
@@ -294,6 +301,8 @@ func (a *App) handleWS(w http.ResponseWriter, r *http.Request) {
 // locks. It is separate from the WebSocket read loop, which must stay free to
 // receive the reply to an @js[T](...) call made by a handler.
 func (s *wsSession) run(recovering bool) {
+	defer close(s.runDone)
+
 	// The first render below covers anything the constructor marked dirty.
 	select {
 	case <-s.dirtyNotify:

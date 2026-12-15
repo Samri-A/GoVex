@@ -1,0 +1,35 @@
+mod ui
+
+import "website/core/theme"
+
+type chore struct{ Icon, Name, Today, Vex string }
+
+var chores = []chore{
+	{"build", "JavaScript build", "Node, a bundler and the config that joins them", "One command, and one Go binary"},
+	{"click", "Endpoints for every click", "A route, a handler, a fetch call and types on both sides", "A Go function next to the button it belongs to"},
+	{"store", "State library", "A client store kept in step with the server", "State and flows in Go that can be shared or undone"},
+	{"styling", "CSS toolchain", "A preprocessor, its plugins and another config file", "Typed Go styles with breakpoints and dark mode"},
+}
+
+// ChoresSection renders the "What you stop needing" comparison table.
+export component ChoresSection() {
+	return (
+		<section style={theme.Section}>
+			<h2 style={theme.SectionTitle}>What you stop needing</h2>
+			<table style={theme.Chores}>
+				<thead>
+					<tr><th scope="col">What you set up today</th><th scope="col">What that involves</th><th scope="col">In GoVex</th></tr>
+				</thead>
+				<tbody>
+					@go(for _, c := range chores {
+						<tr>
+							<th scope="row"><i class={"px s48 px-" + c.Icon} aria-hidden="true"></i><span>{c.Name}</span></th>
+							<td>{c.Today}</td>
+							<td>{c.Vex}</td>
+						</tr>
+					})
+				</tbody>
+			</table>
+		</section>
+	)
+}

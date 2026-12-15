@@ -28,6 +28,16 @@ type DevOptions struct {
 	ProjectDir   string
 	Port         int
 	InternalPort int
+	ClientJS     bool
+}
+
+func newDevBuilder(opts DevOptions) (*Builder, error) {
+	builder, err := NewBuilder(opts.ProjectDir)
+	if err != nil {
+		return nil, err
+	}
+	builder.ClientJS = opts.ClientJS
+	return builder, nil
 }
 
 // RunDev starts the GoVex development workflow:
@@ -42,7 +52,7 @@ func RunDev(opts DevOptions) error {
 		opts.InternalPort = opts.Port + 1
 	}
 
-	builder, err := NewBuilder(opts.ProjectDir)
+	builder, err := newDevBuilder(opts)
 	if err != nil {
 		return err
 	}
@@ -72,42 +82,7 @@ func RunDev(opts DevOptions) error {
 
 	// Start reverse-proxy (with /_gox/dev-status + live browser Error Overlay)
 	rp := httputil.NewSingleHostReverseProxy(targetURL)
-	proxyHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/_gox/dev-status" {
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("Cache-Control", "no-store")
-			stage, errMsg := runner.getError()
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"ok":    errMsg == "",
-				"stage": stage,
-				"error": errMsg,
-			})
-			return
-		}
-
-		if stage, errMsg := runner.getError(); errMsg != "" {
-			if r.URL.Path == "/_gox/ws" {
-				http.Error(w, errMsg, http.StatusServiceUnavailable)
-				return
-			}
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.WriteHeader(http.StatusInternalServerError)
-			_, _ = w.Write([]byte(RenderErrorOverlayHTML(stage, errMsg)))
-			return
-		}
-
-		if err := runner.waitReady(r.Context()); err != nil {
-			if stage, errMsg := runner.getError(); errMsg != "" {
-				w.Header().Set("Content-Type", "text/html; charset=utf-8")
-				w.WriteHeader(http.StatusInternalServerError)
-				_, _ = w.Write([]byte(RenderErrorOverlayHTML(stage, errMsg)))
-				return
-			}
-			http.Error(w, "GoVex dev server is rebuilding...", http.StatusServiceUnavailable)
-			return
-		}
-		rp.ServeHTTP(w, r)
-	})
+	proxyHandler := newDevProxyHandler(runner, rp)
 
 	srv := &http.Server{
 		Addr:    fmt.Sprintf(":%d", opts.Port),
@@ -301,6 +276,9 @@ func (r *devRunner) rebuildAndSwap() error {
 		BoldGreen("✓ Ready"),
 		Dim(fmt.Sprintf("(Vex: %d compiled / %d cached in %dms, Go: %dms)",
 			stats.GoxCompiled, stats.GoxSkipped, stats.VexTime.Milliseconds(), stats.GoBuildTime.Milliseconds())))
+	if len(stats.Client) > 0 {
+		PrintClientJS(os.Stdout, stats.Client)
+	}
 	return nil
 }
 
@@ -464,4 +442,49 @@ func scanChanges(root, staticDir string, snapshot map[string]watchEntry, gen uin
 			}
 		}
 	}
+}
+
+func newDevProxyHandler(runner *devRunner, rp http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/_gox/dev-status" {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "no-store")
+			stage, errMsg := runner.getError()
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok":    errMsg == "",
+				"stage": stage,
+				"error": errMsg,
+			})
+			return
+		}
+
+		serveDevError := func(stage, errMsg string) {
+			if r.URL.Path == "/_gox/ws" {
+				http.Error(w, errMsg, http.StatusServiceUnavailable)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(RenderErrorOverlayHTML(stage, errMsg)))
+		}
+
+		if stage, errMsg := runner.getError(); errMsg != "" {
+			serveDevError(stage, errMsg)
+			return
+		}
+
+		if err := runner.waitReady(r.Context()); err != nil {
+			if stage, errMsg := runner.getError(); errMsg != "" {
+				serveDevError(stage, errMsg)
+				return
+			}
+			http.Error(w, "GoVex dev server is rebuilding...", http.StatusServiceUnavailable)
+			return
+		}
+		if stage, errMsg := runner.getError(); errMsg != "" {
+			serveDevError(stage, errMsg)
+			return
+		}
+		rp.ServeHTTP(w, r)
+	})
 }

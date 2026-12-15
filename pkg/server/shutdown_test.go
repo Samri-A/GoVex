@@ -3,10 +3,12 @@ package server
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -183,6 +185,63 @@ func TestShutdownClosesActiveWebSocketWithGoingAway(t *testing.T) {
 	app.wsMu.Unlock()
 	if tracked != 0 {
 		t.Fatalf("tracked websocket sessions = %d, want 0", tracked)
+	}
+}
+
+type blockingShutdownComponent struct {
+	renderStarted chan struct{}
+	releaseRender <-chan struct{}
+}
+
+func (c *blockingShutdownComponent) Render(w io.Writer) error {
+	select {
+	case <-c.renderStarted:
+	default:
+		close(c.renderStarted)
+	}
+	<-c.releaseRender
+	_, err := io.WriteString(w, "<p>render complete</p>")
+	return err
+}
+
+func TestShutdownWaitsForActiveWebSocketWorker(t *testing.T) {
+	renderStarted := make(chan struct{})
+	releaseRender := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseRender) }) }
+	app := New("Test", func(*goxrt.Context) goxrt.Component {
+		return &blockingShutdownComponent{renderStarted: renderStarted, releaseRender: releaseRender}
+	})
+	ts := httptest.NewServer(app)
+	defer ts.Close()
+	defer release()
+	conn, _ := dialTestWS(t, ts.URL)
+	defer conn.Close()
+
+	select {
+	case <-renderStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for the session worker to render")
+	}
+
+	// The socket can close immediately, but component code is still running.
+	ctx, cancel := context.WithTimeout(context.Background(), 750*time.Millisecond)
+	defer cancel()
+	if err := app.Shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Shutdown returned %v while the session worker was blocked; want deadline exceeded", err)
+	}
+	if got := app.ActiveSessions(); got != 1 {
+		t.Fatalf("active sessions while rendering = %d, want 1", got)
+	}
+
+	release()
+	drainCtx, stopDrain := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stopDrain()
+	if err := app.Shutdown(drainCtx); err != nil {
+		t.Fatalf("Shutdown after the worker finished: %v", err)
+	}
+	if got := app.ActiveSessions(); got != 0 {
+		t.Fatalf("active sessions after shutdown = %d, want 0", got)
 	}
 }
 

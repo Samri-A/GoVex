@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/newoxanamerym/GoVex/internal/parser"
 	"github.com/newoxanamerym/GoVex/internal/vex"
 	"github.com/newoxanamerym/GoVex/internal/vex/clientjs"
 )
@@ -168,5 +169,102 @@ func replay(t *testing.T, node, dir string, pkgs []clientjs.Package, sessions in
 		if r.Steps < r.Sessions {
 			t.Errorf("%s: only %d steps were compared", r.Name, r.Steps)
 		}
+	}
+}
+
+func TestStep4ServerFuncChildAndJS(t *testing.T) {
+	dir := t.TempDir()
+	write := func(rel, content string) {
+		t.Helper()
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	repo, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("go.mod", fmt.Sprintf("module step4test\n\ngo 1.24\n\nrequire github.com/newoxanamerym/GoVex v0.0.0\nreplace github.com/newoxanamerym/GoVex => %s\n", repo))
+
+	goxSrc := `mod app
+
+var secretKey = "top-secret"
+
+server func Echo(msg string) (string, error) {
+	return secretKey + ":" + msg, nil
+}
+
+component Badge(label string) {
+	return (<span>{label}</span>)
+}
+
+export component ClientPage() {
+	state text = "hi"
+	save := func() {
+		res, err := Echo(text)
+		if err == nil {
+			text = res
+		}
+		@js(console.log($text))
+	}
+	return (<div><Badge label={text} /><button type="button" onClick={save}>{text}</button></div>)
+}
+
+export component Leaky() {
+	return (<p>{secretKey}</p>)
+}
+`
+	f, err := parser.Parse(goxSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goCode, err := vex.Compile(f, vex.Options{Format: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("app_gox.go", string(goCode))
+
+	pkgs, err := clientjs.TranslateDir(dir, dir, append(os.Environ(), "GOWORK=off"))
+	if err != nil {
+		t.Fatalf("TranslateDir: %v", err)
+	}
+	if len(pkgs) != 1 {
+		t.Fatalf("expected 1 package, got %d", len(pkgs))
+	}
+
+	byName := map[string]clientjs.Component{}
+	for _, c := range pkgs[0].Components {
+		byName[c.Name] = c
+	}
+
+	badge := byName["newBadge"]
+	if badge.JS == "" || badge.Props != 1 {
+		t.Fatalf("expected newBadge translated with Props=1, got Props=%d Reasons=%v", badge.Props, badge.Reasons)
+	}
+
+	page := byName["NewClientPage"]
+	if page.JS == "" || len(page.Reasons) > 0 {
+		t.Fatalf("expected NewClientPage translated cleanly, got Reasons=%v", page.Reasons)
+	}
+	for _, want := range []string{
+		`async () =>`,
+		`await ctx.CallServer("app.Echo"`,
+		`ctx.ExecJS("console.log($text)"`,
+		`ctx.RenderChild(w,`,
+		`"app.Badge"`,
+	} {
+		if !strings.Contains(page.JS, want) {
+			t.Errorf("expected %q in NewClientPage JS:\n%s", want, page.JS)
+		}
+	}
+
+	leaky := byName["NewLeaky"]
+	if leaky.JS != "" || len(leaky.Reasons) == 0 {
+		t.Fatalf("expected NewLeaky capturing non-rendered package var to stay on server, got JS=%q Reasons=%v", leaky.JS, leaky.Reasons)
 	}
 }

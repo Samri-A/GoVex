@@ -209,7 +209,7 @@ func (p *parser) readRawGoLiteral() (string, error) {
 	return "", p.errf("unterminated literal starting with %c", quote)
 }
 
-func (p *parser) readLineExpr() string {
+func (p *parser) readLineExpr() (string, error) {
 	var b strings.Builder
 	depth := 0
 	for !p.eof() {
@@ -218,7 +218,10 @@ func (p *parser) readLineExpr() string {
 			break
 		}
 		if ch == '"' || ch == '\'' || ch == '`' {
-			lit, _ := p.readRawGoLiteral()
+			lit, err := p.readRawGoLiteral()
+			if err != nil {
+				return "", err
+			}
 			b.WriteString(lit)
 			continue
 		}
@@ -232,7 +235,7 @@ func (p *parser) readLineExpr() string {
 		}
 		b.WriteByte(p.advance())
 	}
-	return b.String()
+	return b.String(), nil
 }
 
 // readComment consumes a `//` or `/* */` comment at the current position and
@@ -262,7 +265,7 @@ func (p *parser) readComment() (text string, ok bool) {
 	return rest[:n], true
 }
 
-func (p *parser) readUntilMatching(open, closeCh byte) string {
+func (p *parser) readUntilMatching(open, closeCh byte) (string, error) {
 	var b strings.Builder
 	depth := 1
 	for !p.eof() {
@@ -274,7 +277,10 @@ func (p *parser) readUntilMatching(open, closeCh byte) string {
 			}
 		}
 		if ch == '"' || ch == '\'' || ch == '`' {
-			lit, _ := p.readRawGoLiteral()
+			lit, err := p.readRawGoLiteral()
+			if err != nil {
+				return "", err
+			}
 			b.WriteString(lit)
 			continue
 		}
@@ -287,14 +293,15 @@ func (p *parser) readUntilMatching(open, closeCh byte) string {
 			depth--
 			p.advance()
 			if depth == 0 {
-				return b.String()
+				return b.String(), nil
 			}
 			b.WriteByte(closeCh)
 			continue
 		}
 		b.WriteByte(p.advance())
 	}
-	return b.String()
+	column := p.pos - strings.LastIndexByte(p.src[:p.pos], '\n')
+	return "", p.errf("column %d: unexpected EOF, expected %q", column, closeCh)
 }
 
 func (p *parser) errf(format string, args ...any) error {

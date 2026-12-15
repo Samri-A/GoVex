@@ -16,6 +16,8 @@ type Style struct {
 	Flex           string
 	FlexGrow       string
 	FlexShrink     string
+	AlignSelf      string
+	JustifySelf    string
 	GridCols       string
 
 	GridTemplateColumns string
@@ -32,38 +34,76 @@ type Style struct {
 	MaxHeight string
 
 	// Positioning, stacking and box model.
-	Position  string
-	Inset     string
-	Top       string
-	Right     string
-	Bottom    string
-	Left      string
-	ZIndex    string
-	Overflow  string
-	BoxSizing string
+	Position    string
+	Inset       string
+	Top         string
+	Right       string
+	Bottom      string
+	Left        string
+	ZIndex      string
+	Overflow    string
+	OverflowX   string
+	OverflowY   string
+	BoxSizing   string
+	ObjectFit   string
+	AspectRatio string
 
-	Margin  string
-	Padding string
+	Margin        string
+	MarginTop     string
+	MarginRight   string
+	MarginBottom  string
+	MarginLeft    string
+	Padding       string
+	PaddingTop    string
+	PaddingRight  string
+	PaddingBottom string
+	PaddingLeft   string
 
 	Bg             string
 	Color          string
 	Border         string
+	BorderTop      string
+	BorderRight    string
+	BorderBottom   string
+	BorderLeft     string
+	BorderColor    string
+	BorderCollapse string
 	Radius         string
 	Shadow         string
 	BackdropFilter string
 	Opacity        string
+	Content        string
 	Cursor         string
+	PointerEvents  string
+	Visibility     string
 	UserSelect     string
+	Outline        string
+	OutlineOffset  string
+	Resize         string
+	Appearance     string
+	AccentColor    string
+	ListStyle      string
 	Transform      string
 	Transition     string
 	Animation      string
 
-	FontFamily    string
-	FontSize      string
-	FontWeight    string
-	TextAlign     string
-	LineHeight    string
-	LetterSpacing string
+	FontFamily          string
+	FontSize            string
+	FontWeight          string
+	FontStyle           string
+	FontVariantNumeric  string
+	TextAlign           string
+	TextDecoration      string
+	TextUnderlineOffset string
+	TextTransform       string
+	WhiteSpace          string
+	TextOverflow        string
+	OverflowWrap        string
+	WordBreak           string
+	LineHeight          string
+	LetterSpacing       string
+	VerticalAlign       string
+	ClipPath            string
 
 	ContainerType string
 	ContainerName string
@@ -77,9 +117,15 @@ type Style struct {
 	// Interactive pseudo-states, accessibility, and dark mode.
 	Hover         *Style
 	Focus         *Style
+	FocusVisible  *Style
 	Active        *Style
+	Disabled      *Style
 	Dark          *Style
 	ReducedMotion *Style
+
+	// Rules attaches scoped sub-selectors (e.g. "::after", " h2", " > li", "[aria-current]")
+	// emitted as `.gx-xxxx<key>{...}` in CompileClass.
+	Rules map[string]*Style
 
 	// Keyframes attaches named CSS @keyframes rules required by this style.
 	Keyframes []Keyframes
@@ -124,6 +170,8 @@ func (s *Style) appendCSS(dst []byte) []byte {
 	writeProp("flex", s.Flex)
 	writeProp("flex-grow", s.FlexGrow)
 	writeProp("flex-shrink", s.FlexShrink)
+	writeProp("align-self", s.AlignSelf)
+	writeProp("justify-self", s.JustifySelf)
 	gridCols := s.GridCols
 	if s.GridTemplateColumns != "" {
 		gridCols = s.GridTemplateColumns
@@ -149,20 +197,47 @@ func (s *Style) appendCSS(dst []byte) []byte {
 	writeProp("left", s.Left)
 	writeProp("z-index", s.ZIndex)
 	writeProp("overflow", s.Overflow)
+	writeProp("overflow-x", s.OverflowX)
+	writeProp("overflow-y", s.OverflowY)
 	writeProp("box-sizing", s.BoxSizing)
+	writeProp("object-fit", s.ObjectFit)
+	writeProp("aspect-ratio", s.AspectRatio)
 
 	writeProp("margin", s.Margin)
+	writeProp("margin-top", s.MarginTop)
+	writeProp("margin-right", s.MarginRight)
+	writeProp("margin-bottom", s.MarginBottom)
+	writeProp("margin-left", s.MarginLeft)
 	writeProp("padding", s.Padding)
+	writeProp("padding-top", s.PaddingTop)
+	writeProp("padding-right", s.PaddingRight)
+	writeProp("padding-bottom", s.PaddingBottom)
+	writeProp("padding-left", s.PaddingLeft)
 
 	writeProp("background", s.Bg)
 	writeProp("color", s.Color)
 	writeProp("border", s.Border)
+	writeProp("border-top", s.BorderTop)
+	writeProp("border-right", s.BorderRight)
+	writeProp("border-bottom", s.BorderBottom)
+	writeProp("border-left", s.BorderLeft)
+	writeProp("border-color", s.BorderColor)
+	writeProp("border-collapse", s.BorderCollapse)
 	writeProp("border-radius", s.Radius)
 	writeProp("box-shadow", s.Shadow)
 	writeProp("backdrop-filter", s.BackdropFilter)
 	writeProp("opacity", s.Opacity)
+	writeProp("content", s.Content)
 	writeProp("cursor", s.Cursor)
+	writeProp("pointer-events", s.PointerEvents)
+	writeProp("visibility", s.Visibility)
 	writeProp("user-select", s.UserSelect)
+	writeProp("outline", s.Outline)
+	writeProp("outline-offset", s.OutlineOffset)
+	writeProp("resize", s.Resize)
+	writeProp("appearance", s.Appearance)
+	writeProp("accent-color", s.AccentColor)
+	writeProp("list-style", s.ListStyle)
 	writeProp("transform", s.Transform)
 	writeProp("transition", s.Transition)
 	writeProp("animation", s.Animation)
@@ -170,9 +245,20 @@ func (s *Style) appendCSS(dst []byte) []byte {
 	writeProp("font-family", s.FontFamily)
 	writeProp("font-size", s.FontSize)
 	writeProp("font-weight", s.FontWeight)
+	writeProp("font-style", s.FontStyle)
+	writeProp("font-variant-numeric", s.FontVariantNumeric)
 	writeProp("text-align", s.TextAlign)
+	writeProp("text-decoration", s.TextDecoration)
+	writeProp("text-underline-offset", s.TextUnderlineOffset)
+	writeProp("text-transform", s.TextTransform)
+	writeProp("white-space", s.WhiteSpace)
+	writeProp("text-overflow", s.TextOverflow)
+	writeProp("overflow-wrap", s.OverflowWrap)
+	writeProp("word-break", s.WordBreak)
 	writeProp("line-height", s.LineHeight)
 	writeProp("letter-spacing", s.LetterSpacing)
+	writeProp("vertical-align", s.VerticalAlign)
+	writeProp("clip-path", s.ClipPath)
 	writeProp("container-type", s.ContainerType)
 	writeProp("container-name", s.ContainerName)
 
@@ -193,6 +279,7 @@ func (s *Style) appendCSS(dst []byte) []byte {
 // dark-mode overrides, reduced-motion rules, container queries, or keyframes requiring stylesheet injection.
 func (s Style) HasRules() bool {
 	return s.Sm != nil || s.Md != nil || s.Lg != nil || s.Xl != nil ||
-		s.Hover != nil || s.Focus != nil || s.Active != nil || s.Dark != nil ||
-		s.ReducedMotion != nil || len(s.Container) > 0 || len(s.Keyframes) > 0
+		s.Hover != nil || s.Focus != nil || s.FocusVisible != nil || s.Active != nil ||
+		s.Disabled != nil || s.Dark != nil || s.ReducedMotion != nil ||
+		len(s.Rules) > 0 || len(s.Container) > 0 || len(s.Keyframes) > 0
 }

@@ -23,9 +23,42 @@ func (b *Builder) translateClientJS() ([]clientjs.Package, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Collect child components transitively referenced by browser-runnable root components.
+	compKey := func(pkgName string, c clientjs.Component) string {
+		return pkgName + "." + strings.TrimPrefix(strings.TrimPrefix(c.Name, "New"), "new")
+	}
+	byKey := map[string]clientjs.Component{}
+	for _, p := range pkgs {
+		for _, c := range p.Components {
+			if c.JS != "" {
+				byKey[compKey(p.Name, c)] = c
+			}
+		}
+	}
+	needed := map[string]bool{}
+	var mark func(c clientjs.Component)
+	mark = func(c clientjs.Component) {
+		for _, childKey := range c.Children {
+			if !needed[childKey] {
+				needed[childKey] = true
+				if child, ok := byKey[childKey]; ok {
+					mark(child)
+				}
+			}
+		}
+	}
+	for _, p := range pkgs {
+		for _, c := range p.Components {
+			if c.RunsInBrowser() {
+				mark(c)
+			}
+		}
+	}
+
 	for _, p := range pkgs {
 		for i, c := range p.Components {
-			if !c.RunsInBrowser() {
+			key := compKey(p.Name, c)
+			if !c.RunsInBrowser() && !needed[key] {
 				continue
 			}
 			// The name ends in _gox.go so that a later build without --client-js removes the file.
@@ -62,7 +95,7 @@ func PrintClientJS(w io.Writer, pkgs []clientjs.Package) {
 			}
 			reasons := c.Reasons
 			if len(reasons) == 0 {
-				reasons = []string{"has parameters, which are not passed on yet"}
+				reasons = []string{"has a parameter that is not a bool, number or string"}
 			}
 			label := name(p, c) + strings.Repeat(" ", width-utf8.RuneCountInString(name(p, c)))
 			more := ""

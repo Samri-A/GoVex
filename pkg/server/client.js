@@ -128,7 +128,10 @@
   }
 
   const headMarker = "gox-head";
+  let lastAppliedHead = null;
   function applyHead(html) {
+    if (html === lastAppliedHead) return;
+    lastAppliedHead = html;
     const existing = [];
     for (const node of Array.from(document.head.childNodes)) {
       if (node.nodeType === Node.COMMENT_NODE && node.nodeValue === headMarker) {
@@ -320,15 +323,26 @@
     window.scrollTo(0, history.state.goxY);
   }
 
+  let routeFrame = 0;
   function handleRouteNavigation(title) {
     const text = typeof title === "string" && title.trim() !== "" ? title : document.title;
     announceRoute(text);
-    applyRouteScroll();
+    let moveFocus = true;
     if (suppressNextRouteFocus) {
       suppressNextRouteFocus = false;
-      return;
+      moveFocus = false;
     }
-    focusRouteTarget();
+    const finish = () => {
+      routeFrame = 0;
+      applyRouteScroll();
+      if (moveFocus) focusRouteTarget();
+    };
+    if (typeof requestAnimationFrame === "function") {
+      if (routeFrame && typeof cancelAnimationFrame === "function") cancelAnimationFrame(routeFrame);
+      routeFrame = requestAnimationFrame(finish);
+    } else {
+      finish();
+    }
   }
 
   function connect() {
@@ -573,6 +587,7 @@
   // which runs the component from then on.
 
   const components = typeof goxComponents === "undefined" ? {} : goxComponents;
+  const childComponents = typeof goxChildComponents === "undefined" ? {} : goxChildComponents;
   const instances = new Map(); // By element
   const givenBack = new Set(); // IDs of components the server runs after all
   const waitingForServer = []; // Given back while there was no connection
@@ -593,18 +608,65 @@
       const id = el.getAttribute("data-gox-client-id");
       shown.add(id);
       if (instances.has(el) || givenBack.has(id) || !Object.hasOwn(components, name)) continue;
-      const inst = { el, id, name, steps: [], lost: false, handlers: {}, binders: {} };
-      const ctx = {
-        NextEventID: () => `evt_${id}_${++inst.next}`,
-        RegisterHandler: (key, fn) => { inst.handlers[key] = fn; },
-        RegisterBinder: (key, fn) => { inst.binders[ctx.BindKey(key)] = fn; },
-        RegisterStyle: addRule,
-        BindKey: (key) => `${key}@${id}`,
+      const inst = { el, id, name, steps: [], lost: false, handlers: {}, binders: {}, childMap: {} };
+      const makeCtx = (scope) => {
+        const prefix = scope ? scope + "_" : "";
+        let childNext = 0;
+        const c = {
+          NextEventID: () => (scope ? `evt_${id}_${prefix}${++childNext}` : `evt_${id}_${++inst.next}`),
+          RegisterHandler: (key, fn) => { inst.handlers[key] = fn; },
+          RegisterBinder: (key, fn) => { inst.binders[c.BindKey(key)] = fn; },
+          RegisterStyle: addRule,
+          BindKey: (key) => (scope ? `${key}@${id}_${scope}` : `${key}@${id}`),
+          ExecJS: (code, vars) => { runJS(code, vars || {}, false); },
+          EvalJS: (code, vars, zero) => {
+            try {
+              const val = runJS(code, vars || {}, true);
+              return [val === undefined || val === null ? zero : val, null];
+            } catch (err) {
+              return [zero, err];
+            }
+          },
+          CallServer: async (rpcName, args, wantTuple) => {
+            const resp = await fetch("/_gox/rpc", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ name: rpcName, args: args || [] }),
+            });
+            const data = await resp.json();
+            if (data && data.error) {
+              if (wantTuple) return [null, new Error(data.error)];
+              throw new Error(data.error);
+            }
+            const res = data ? data.result : null;
+            return wantTuple ? [res, null] : res;
+          },
+          RenderChild: (w, key, propsSig, childKey, argsFn) => {
+            const def = childComponents[childKey];
+            if (!def) throw new RangeError("missing client child component: " + childKey);
+            const slot = scope ? `${scope}_${key}` : String(key);
+            let entry = inst.childMap[slot];
+            if (!entry || entry.propsSig !== propsSig || entry.childKey !== childKey) {
+              const childCtx = makeCtx(slot);
+              const props = argsFn ? argsFn() : [];
+              entry = { propsSig, childKey, ctx: childCtx, comp: def.mount($rt, def.styles, childCtx, ...props) };
+              inst.childMap[slot] = entry;
+            }
+            entry.ctx._reset?.();
+            entry.comp.render(w);
+          },
+          _reset: () => { childNext = 0; },
+        };
+        return c;
       };
+      const ctx = makeCtx("");
       try {
         $rt.start();
         const { styles, mount } = components[name];
-        inst.comp = mount($rt, styles, ctx);
+        // The values the server passed to the constructor, for a component with parameters.
+        const props = el.hasAttribute("data-gox-client-props") ? JSON.parse(el.getAttribute("data-gox-client-props")) : [];
+        inst.props = el.getAttribute("data-gox-client-props");
+        inst.comp = mount($rt, styles, ctx, ...props);
         // The element already shows this HTML. Rendering sets the handlers.
         const tpl = document.createElement("template");
         tpl.innerHTML = renderLocally(inst);
@@ -642,6 +704,23 @@
     return w.s;
   }
 
+  function finishLocalRender(inst) {
+    $rt.start();
+    const html = renderLocally(inst);
+    const tpl = document.createElement("template");
+    tpl.innerHTML = html.trim();
+    const next = tpl.content.firstElementChild;
+    for (const name of ["data-gox-client", "data-gox-client-id", "data-gox-client-props"]) {
+      if (inst.el.hasAttribute(name)) next.setAttribute(name, inst.el.getAttribute(name));
+    }
+    rendering = inst;
+    try {
+      morphNode(inst.el, next);
+    } finally {
+      rendering = null;
+    }
+  }
+
   // Handles an event in the browser. Returns false when el does not belong to a component
   // that runs here.
   function runLocally(el, id, value) {
@@ -649,26 +728,33 @@
     if (!inst) return false;
     const step = { binds: collectBinds(inst.el), id: id || "", value: value === undefined ? null : value };
     remember(inst, step);
-    let html;
+    let maybePromise;
     try {
       $rt.start();
       for (const [key, val] of Object.entries(step.binds)) inst.binders[key]?.(val);
-      if (id) inst.handlers[id]?.(step.value === null ? [] : [step.value]);
-      html = renderLocally(inst);
+      if (id) maybePromise = inst.handlers[id]?.(step.value === null ? [] : [step.value]);
+      if (maybePromise && typeof maybePromise.then === "function") {
+        maybePromise.then(
+          () => {
+            try {
+              finishLocalRender(inst);
+            } catch (err) {
+              if (!(err instanceof RangeError)) console.error(err);
+              giveBack(inst, err);
+            }
+          },
+          (err) => {
+            if (!(err instanceof RangeError)) console.error(err);
+            giveBack(inst, err);
+          }
+        );
+        return true;
+      }
+      finishLocalRender(inst);
     } catch (err) {
       if (!(err instanceof RangeError)) console.error(err);
       giveBack(inst, err);
       return true;
-    }
-    const tpl = document.createElement("template");
-    tpl.innerHTML = html.trim();
-    const next = tpl.content.firstElementChild;
-    for (const name of ["data-gox-client", "data-gox-client-id"]) next.setAttribute(name, inst.el.getAttribute(name));
-    rendering = inst;
-    try {
-      morphNode(inst.el, next);
-    } finally {
-      rendering = null;
     }
     return true;
   }
@@ -1276,15 +1362,26 @@
     if (cur.nodeType === Node.ELEMENT_NODE) {
       const inst = instances.get(cur);
       if (inst && inst !== rendering) {
-        if (next.getAttribute("data-gox-client-id") === inst.id && next.getAttribute("data-gox-client") === inst.name) return cur;
+        // New values for the parameters make a new instance on the server, so the page
+        // takes its HTML and the browser starts the component again from it.
+        if (
+          next.getAttribute("data-gox-client-id") === inst.id &&
+          next.getAttribute("data-gox-client") === inst.name &&
+          next.getAttribute("data-gox-client-props") === inst.props
+        )
+          return cur;
         instances.delete(cur);
       }
       const isTextControl =
         cur.tagName === "TEXTAREA" ||
         (cur.tagName === "INPUT" && cur.type !== "checkbox" && cur.type !== "radio");
+      const isCheckedControl =
+        cur.tagName === "INPUT" && (cur.type === "checkbox" || cur.type === "radio");
 
       let shouldSyncVal = true;
       let nextVal = "";
+      let shouldSyncChecked = true;
+      let nextChecked = false;
       if (isTextControl) {
         const prevServerVal =
           cur.__goxServerVal !== undefined
@@ -1313,11 +1410,24 @@
             : nextVal !== prevServerVal;
 
         shouldSyncVal = !isFocused || (!hasInFlight && !userHasUnsentEdits && serverChangedValue);
+      } else if (isCheckedControl) {
+        const prevServerChecked =
+          cur.__goxServerChecked !== undefined
+            ? cur.__goxServerChecked
+            : cur.hasAttribute("checked");
+        nextChecked = next.hasAttribute("checked");
+        const hasInFlight = (cur.__goxSentSeq || 0) > lastAck;
+        const userHasUnsentChecked = cur.checked !== prevServerChecked;
+        const serverChangedChecked = nextChecked !== prevServerChecked;
+        shouldSyncChecked = !hasInFlight && (!userHasUnsentChecked || serverChangedChecked);
       }
 
-      // Sync attributes (skip value overwrite on focused text inputs with newer local edits)
+      // Sync attributes (skip value/checked overwrite on controls with newer local edits)
       for (const attr of Array.from(next.attributes)) {
         if (isTextControl && attr.name === "value" && !shouldSyncVal) {
+          continue;
+        }
+        if (isCheckedControl && attr.name === "checked" && !shouldSyncChecked) {
           continue;
         }
         if (cur.getAttribute(attr.name) !== attr.value) {
@@ -1326,6 +1436,9 @@
       }
       for (const attr of Array.from(cur.attributes)) {
         if (isTextControl && attr.name === "value" && !shouldSyncVal) {
+          continue;
+        }
+        if (isCheckedControl && attr.name === "checked" && !shouldSyncChecked) {
           continue;
         }
         if (attr.name === "data-gox-pending" && pendingEls.has(cur)) {
@@ -1344,10 +1457,10 @@
         if (cur.tagName === "TEXTAREA") {
           return cur;
         }
-      } else if (cur.tagName === "INPUT" && (cur.type === "checkbox" || cur.type === "radio")) {
-        const hasInFlight = (cur.__goxSentSeq || 0) > lastAck;
-        if (!hasInFlight) {
-          cur.checked = next.hasAttribute("checked");
+      } else if (isCheckedControl) {
+        cur.__goxServerChecked = nextChecked;
+        if (shouldSyncChecked) {
+          cur.checked = nextChecked;
         }
       }
 

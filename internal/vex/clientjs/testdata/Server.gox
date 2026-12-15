@@ -17,10 +17,7 @@ component ServerCall() {
     return (<p>{theme.Slug(s)}<input bind={s} /></p>)
 }
 
-// want: has a child component
-component Parent() {
-    return (<div><ServerCall /></div>)
-}
+func stub() {}
 
 // want: starts a goroutine
 component Background() {
@@ -142,9 +139,4 @@ component Hex() {
     return (<p>{fmt.Sprintf("%x", n)}</p>)
 }
 
-// want: waits for a value from @js
-component Browser() {
-    state width = 0
-    measure := func() { width = @js[int](window.innerWidth) }
-    return (<button onClick={measure}>{width}</button>)
-}
+

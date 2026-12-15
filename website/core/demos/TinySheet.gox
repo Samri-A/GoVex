@@ -3,6 +3,7 @@ mod demos
 import (
     "fmt"
     "website/core/play"
+    "website/core/theme"
 )
 
 export component TinySheet() {
@@ -11,32 +12,32 @@ export component TinySheet() {
     state formula = saved["D5"]
     derived sheet = saved.With(at, formula)
 
-    choose := func(cell string) {
-        saved = sheet
-        at = cell
-        formula = saved[cell]
-    }
+	choose := func(cell string) {
+		saved = sheet
+		at = cell
+		formula = saved[cell]
+	}
 
     return (
-        <div class="stack">
-            <label class="formula">
+        <div style={theme.DemoStack}>
+            <label style={theme.DemoFormula}>
                 <b>{at}</b>
                 <input type="text" class="mono" maxlength="120" autocomplete="off" aria-label={"Contents of " + at} bind:live:30={formula} />
             </label>
-            <div class="sheet" role="group" aria-label="Sheet">
+            <div style={theme.DemoSheet} role="group" aria-label="Sheet">
                 @go(for _, row := range play.Numbers {
                     for _, column := range play.Letters {
                         cell := column + row
                         text, bad := sheet.Show(cell)
-                        <button
-                            type="button"
-                            class={fmt.Sprintf("cell row-%s col-%s", row, column)}
-                            title={cell}
-                            aria-label={cell + " " + text}
-                            aria-pressed={fmt.Sprint(cell == at)}
-                            data-bad={fmt.Sprint(bad)}
-                            onClick={() => choose(cell)}
-                        >{text}</button>
+                            <button
+                                type="button"
+                                class={fmt.Sprintf("cell row-%s col-%s", row, column)}
+                                title={cell}
+                                aria-label={cell + " " + text}
+                                aria-pressed={fmt.Sprint(cell == at)}
+                                data-bad={fmt.Sprint(bad)}
+                                onClick={() => choose(cell)}
+                            >{text}</button>
                     }
                 })
             </div>

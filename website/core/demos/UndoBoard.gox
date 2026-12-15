@@ -1,16 +1,19 @@
 mod demos
 
-import "website/core/play"
+import (
+    "website/core/play"
+    "website/core/theme"
+)
 
 export component UndoBoard() {
     flow board = play.Board
 
     return (
-        <div class="stack">
-            <div class="toolbar">
+        <div style={theme.DemoStack}>
+            <div style={theme.DemoToolbar}>
                 <button
                     type="button"
-                    class="btn quiet"
+                    style={theme.DemoBtnQuiet}
                     disabled={!board.Ctrl.CanUndo()}
                     onClick={() => board.Ctrl.Undo()}
                 >
@@ -18,42 +21,42 @@ export component UndoBoard() {
                 </button>
                 <button
                     type="button"
-                    class="btn quiet"
+                    style={theme.DemoBtnQuiet}
                     disabled={!board.Ctrl.CanRedo()}
                     onClick={() => board.Ctrl.Redo()}
                 >
                     <i class="ic ic-redo-2" aria-hidden="true"></i>Redo
                 </button>
             </div>
-            <div class="board">
+            <div style={theme.DemoBoard}>
                 @go(for c := range play.Columns {
-                    <section aria-label={play.Columns[c]}>
-                        <h3>{play.Columns[c]}<span>{len(board.Data.In(c))}</span></h3>
-                        @go(for _, card := range board.Data.In(c) {
-                            <article key={card.Title}>
-                                <p>{card.Title}</p>
-                                <div>
-                                    <button
-                                        type="button"
-                                        class="link"
-                                        disabled={c == 0}
-                                        aria-label={"Move " + card.Title + " back"}
-                                        onClick={() => board.Actions.Move(card.Title, -1)}
-                                    ><i class="ic ic-arrow-left" aria-hidden="true"></i></button>
-                                    <button
-                                        type="button"
-                                        class="link"
-                                        disabled={c == len(play.Columns)-1}
-                                        aria-label={"Move " + card.Title + " forward"}
-                                        onClick={() => board.Actions.Move(card.Title, 1)}
-                                    ><i class="ic ic-arrow-right" aria-hidden="true"></i></button>
-                                </div>
-                            </article>
+                        <section aria-label={play.Columns[c]}>
+                            <h3>{play.Columns[c]}<span>{len(board.Data.In(c))}</span></h3>
+                            @go(for _, card := range board.Data.In(c) {
+                                    <article key={card.Title}>
+                                        <p>{card.Title}</p>
+                                        <div>
+                                            <button
+                                                type="button"
+                                                class="link"
+                                                disabled={c == 0}
+                                                aria-label={"Move " + card.Title + " back"}
+                                                onClick={() => board.Actions.Move(card.Title, -1)}
+                                            ><i class="ic ic-arrow-left" aria-hidden="true"></i></button>
+                                            <button
+                                                type="button"
+                                                class="link"
+                                                disabled={c == len(play.Columns)-1}
+                                                aria-label={"Move " + card.Title + " forward"}
+                                                onClick={() => board.Actions.Move(card.Title, 1)}
+                                            ><i class="ic ic-arrow-right" aria-hidden="true"></i></button>
+                                        </div>
+                                    </article>
                         })
-                        @go(if len(board.Data.In(c)) == 0 {
-                            <p class="hint">No cards</p>
+                            @go(if len(board.Data.In(c)) == 0 {
+                                    <p class="hint">No cards</p>
                         })
-                    </section>
+                        </section>
                 })
             </div>
         </div>

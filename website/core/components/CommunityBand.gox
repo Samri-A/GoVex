@@ -1,0 +1,47 @@
+mod ui
+
+import "website/core/theme"
+
+type contributor struct{ Handle, AvatarID string }
+
+var homeContributors = []contributor{
+	{"newoxanamerym", "354935835"},
+	{"zetad2", "215037323"},
+	{"Daronely", "251741184"},
+	{"iDevo-ll", "189471927"},
+	{"loanhakim", "250822293"},
+	{"ktwu1997", "136313490"},
+	{"flaviomartil", "60192455"},
+	{"friedman-max", "54125338"},
+	{"mrigankad", "240449485"},
+	{"jay23606", "4602056"},
+}
+
+// CommunityBand renders the contributors showcase and contribution CTA.
+export component CommunityBand() {
+	return (
+		<section style={theme.Wrap} aria-label="Community">
+			<div style={theme.CommunityBand}>
+				<div style={theme.ContribCard}>
+					<div>
+						<h2 style={theme.ContribTitle}>Built with our contributors</h2>
+						<p style={theme.ContribSubtitle}>Open source and growing together.</p>
+					</div>
+					<div style={theme.ContribList}>
+						@go(for _, c := range homeContributors {
+							<a style={theme.ContribAvatar} href={"https://github.com/" + c.Handle} title={"@" + c.Handle} aria-label={"@" + c.Handle}>
+								<img style={theme.ContribAvatarImg} src={"https://avatars.githubusercontent.com/u/" + c.AvatarID + "?v=4&s=96"} alt={"@" + c.Handle} width="42" height="42" loading="lazy" />
+							</a>
+						})
+						<a style={theme.ContribMore} href="https://github.com/newoxanamerym/GoVex/blob/master/CONTRIBUTORS.md" title="All contributors" aria-label="All contributors">+</a>
+					</div>
+				</div>
+				<div style={theme.ContribCTA}>
+					<h2 style={theme.ContribCTATitle}>Want to see your avatar here?</h2>
+					<p style={theme.ContribCTAText}>Pick an open issue and ship your first PR to GoVex.</p>
+					<a style={theme.Btn.Merge(theme.ContribCTABtn)} href="https://github.com/newoxanamerym/GoVex/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22">Start contributing<i class="ic ic-arrow-right" aria-hidden="true"></i></a>
+				</div>
+			</div>
+		</section>
+	)
+}

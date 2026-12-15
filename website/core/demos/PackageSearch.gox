@@ -3,6 +3,7 @@ mod demos
 import (
     "strings"
     "website/core/play"
+    "website/core/theme"
 )
 
 export component PackageSearch() {
@@ -10,24 +11,24 @@ export component PackageSearch() {
     derived found = play.SearchPackages(query)
 
     return (
-        <div class="stack">
+        <div style={theme.DemoStack}>
             <label class="field">
                 <span>Search the standard library</span>
                 <input type="search" placeholder="json, time, hash" bind:live:80={query} />
             </label>
-            <p class="hint" role="status">{len(found)} of {len(play.Packages)} packages</p>
+            <p style={theme.Hint} role="status">{len(found)} of {len(play.Packages)} packages</p>
             @go(if len(found) == 0 {
-                <div class="empty">
-                    <strong>No package matches "{strings.TrimSpace(query)}"</strong>
-                    <button type="button" class="link" onClick={() => query = ""}>Clear search</button>
-                </div>
+                    <div style={theme.DemoEmpty}>
+                        <strong>No package matches "{strings.TrimSpace(query)}"</strong>
+                        <button type="button" style={theme.Link} onClick={() => query = ""}>Clear search</button>
+                    </div>
             })
-            <ul class="rows scroll">
+            <ul style={theme.DemoRowsScroll}>
                 @go(for _, p := range found {
-                    <li key={p.Path}>
-                        <code>{p.Path}</code>
-                        <span>{p.Does}</span>
-                    </li>
+                        <li key={p.Path}>
+                            <code>{p.Path}</code>
+                            <span>{p.Does}</span>
+                        </li>
                 })
             </ul>
         </div>

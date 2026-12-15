@@ -163,20 +163,14 @@ func (a *App) shutdownWebSockets(ctx context.Context) error {
 		closeAll()
 	}
 
-	allDone := make(chan struct{})
-	go func() {
-		for _, s := range sessions {
-			<-s.done
-		}
-		close(allDone)
-	}()
-
-	select {
-	case <-allDone:
-	case <-ctx.Done():
-		closeAll()
-		if shutdownErr == nil {
-			shutdownErr = ctx.Err()
+	// Wait directly so a worker that ignores cancellation does not leave
+	// an extra shutdown waiter behind after the caller's deadline.
+	for _, s := range sessions {
+		select {
+		case <-s.done:
+		case <-ctx.Done():
+			closeAll()
+			return ctx.Err()
 		}
 	}
 

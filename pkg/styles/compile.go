@@ -171,16 +171,71 @@ func (s Style) CompileClass() (string, string) {
 		closeRule(mark, offs, sub, end)
 	}
 
-	writeRule("", "", &s, "}\n")
-	writeRule("", ":hover", s.Hover, "}\n")
-	writeRule("", ":focus", s.Focus, "}\n")
-	writeRule("", ":active", s.Active, "}\n")
-	writeRule("body.dark ", "", s.Dark, "}\n")
+	var emitStyle func(mediaPrefix, selPrefix, suffix string, sub *Style, mediaEnd string, depth int)
+	emitStyle = func(mediaPrefix, selPrefix, suffix string, sub *Style, mediaEnd string, depth int) {
+		if sub == nil || depth > 4 {
+			return
+		}
+		writeRule(mediaPrefix+selPrefix, suffix, sub, mediaEnd)
+		emitStyle(mediaPrefix, selPrefix, suffix+":hover", sub.Hover, mediaEnd, depth+1)
+		emitStyle(mediaPrefix, selPrefix, suffix+":focus", sub.Focus, mediaEnd, depth+1)
+		emitStyle(mediaPrefix, selPrefix, suffix+":focus-visible", sub.FocusVisible, mediaEnd, depth+1)
+		emitStyle(mediaPrefix, selPrefix, suffix+":active", sub.Active, mediaEnd, depth+1)
+		emitStyle(mediaPrefix, selPrefix, suffix+":disabled", sub.Disabled, mediaEnd, depth+1)
+		if selPrefix == "" {
+			emitStyle(mediaPrefix, "body.dark ", suffix, sub.Dark, mediaEnd, depth+1)
+		}
+		if len(sub.Rules) > 0 {
+			var keyScratch [8]string
+			keys := keyScratch[:0]
+			for k := range sub.Rules {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				child := sub.Rules[k]
+				if child == nil || !isSafeSelectorSuffix(k) {
+					continue
+				}
+				emitStyle(mediaPrefix, selPrefix, suffix+k, child, mediaEnd, depth+1)
+			}
+		}
+		if mediaPrefix == "" {
+			emitStyle("@media (min-width: 640px){", selPrefix, suffix, sub.Sm, "}}\n", depth+1)
+			emitStyle("@media (min-width: 768px){", selPrefix, suffix, sub.Md, "}}\n", depth+1)
+			emitStyle("@media (min-width: 1024px){", selPrefix, suffix, sub.Lg, "}}\n", depth+1)
+			emitStyle("@media (min-width: 1280px){", selPrefix, suffix, sub.Xl, "}}\n", depth+1)
+		}
+	}
 
-	writeRule("@media (min-width: 640px){", "", s.Sm, "}}\n")
-	writeRule("@media (min-width: 768px){", "", s.Md, "}}\n")
-	writeRule("@media (min-width: 1024px){", "", s.Lg, "}}\n")
-	writeRule("@media (min-width: 1280px){", "", s.Xl, "}}\n")
+	writeRule("", "", &s, "}\n")
+	emitStyle("", "", ":hover", s.Hover, "}\n", 1)
+	emitStyle("", "", ":focus", s.Focus, "}\n", 1)
+	emitStyle("", "", ":focus-visible", s.FocusVisible, "}\n", 1)
+	emitStyle("", "", ":active", s.Active, "}\n", 1)
+	emitStyle("", "", ":disabled", s.Disabled, "}\n", 1)
+	emitStyle("", "body.dark ", "", s.Dark, "}\n", 1)
+
+	if len(s.Rules) > 0 {
+		var keyScratch [8]string
+		keys := keyScratch[:0]
+		for k := range s.Rules {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			sub := s.Rules[k]
+			if sub == nil || !isSafeSelectorSuffix(k) {
+				continue
+			}
+			emitStyle("", "", k, sub, "}\n", 1)
+		}
+	}
+
+	emitStyle("@media (min-width: 640px){", "", "", s.Sm, "}}\n", 1)
+	emitStyle("@media (min-width: 768px){", "", "", s.Md, "}}\n", 1)
+	emitStyle("@media (min-width: 1024px){", "", "", s.Lg, "}}\n", 1)
+	emitStyle("@media (min-width: 1280px){", "", "", s.Xl, "}}\n", 1)
 
 	if len(s.Container) > 0 {
 		var keyScratch [8]string
@@ -378,6 +433,19 @@ func isSafeContainerQuery[T string | []byte](q T) bool {
 	for i := 0; i < len(q); i++ {
 		switch q[i] {
 		case 0, '\r', '\n', '{', '}', ';', '<', '>':
+			return false
+		}
+	}
+	return true
+}
+
+func isSafeSelectorSuffix(sel string) bool {
+	if sel == "" || strings.Contains(strings.ToLower(sel), "</style") {
+		return false
+	}
+	for i := 0; i < len(sel); i++ {
+		switch sel[i] {
+		case 0, '\r', '\n', '{', '}', ';', '<':
 			return false
 		}
 	}

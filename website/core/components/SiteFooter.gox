@@ -10,14 +10,14 @@ export component SiteFooter(peek bool) {
     return (
         <div>
             @go(if peek {
-                <div style={theme.PeekRow}>
-                    <img src="/art/peek.svg" alt="" width="320" height="160" style={theme.Peek} />
-                </div>
+                    <div style={theme.PeekRow}>
+                        <img src="/art/peek.svg" alt="" width="320" height="160" style={theme.Peek} />
+                    </div>
             })
-            <footer class="site-footer">
+            <footer style={theme.Footer}>
                 <div style={theme.FooterGrid}>
                     <div style={theme.FooterAbout}>
-                        <strong class="footer-name">GoVex</strong>
+                        <strong style={theme.FooterName}>GoVex</strong>
                         <p>This site is a GoVex app. Read its source to see how it is made.</p>
                         <small>MIT licensed</small>
                     </div>

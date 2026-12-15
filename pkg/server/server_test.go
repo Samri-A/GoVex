@@ -3241,3 +3241,50 @@ func TestHandleEventSkipsStaleBindsAfterCoalescedBind(t *testing.T) {
 		t.Fatalf("newer event seq 11 did not update bound value: got %q, want %q", currentVal, "fresh")
 	}
 }
+
+func TestClientJSBatchesRouteFocusAndSkipsDuplicateHead(t *testing.T) {
+	app := New("BatchTest", func(ctx *goxrt.Context) goxrt.Component {
+		return &rapidClickCounterComp{ctx: ctx}
+	})
+
+	recJS := httptest.NewRecorder()
+	app.ServeHTTP(recJS, httptest.NewRequest(http.MethodGet, "/_gox/client.js", nil))
+	if recJS.Code != http.StatusOK {
+		t.Fatalf("unexpected /_gox/client.js status: %d", recJS.Code)
+	}
+	js := recJS.Body.String()
+	for _, marker := range []string{
+		"if (html === lastAppliedHead) return;",
+		"requestAnimationFrame(finish)",
+		"target.focus({ preventScroll: true })",
+		"if (styleEl.textContent !== msg.css)",
+	} {
+		if !strings.Contains(js, marker) {
+			t.Fatalf("expected %q in /_gox/client.js", marker)
+		}
+	}
+}
+
+func TestClientJSPreservesUnsentCheckedState(t *testing.T) {
+	app := New("CheckedTest", func(ctx *goxrt.Context) goxrt.Component {
+		return &rapidClickCounterComp{ctx: ctx}
+	})
+
+	recJS := httptest.NewRecorder()
+	app.ServeHTTP(recJS, httptest.NewRequest(http.MethodGet, "/_gox/client.js", nil))
+	if recJS.Code != http.StatusOK {
+		t.Fatalf("unexpected /_gox/client.js status: %d", recJS.Code)
+	}
+	js := recJS.Body.String()
+	for _, marker := range []string{
+		"const isCheckedControl =",
+		"cur.__goxServerChecked !== undefined",
+		"const userHasUnsentChecked = cur.checked !== prevServerChecked;",
+		"shouldSyncChecked = !hasInFlight && (!userHasUnsentChecked || serverChangedChecked);",
+		"cur.__goxServerChecked = nextChecked;",
+	} {
+		if !strings.Contains(js, marker) {
+			t.Fatalf("expected %q in /_gox/client.js", marker)
+		}
+	}
+}

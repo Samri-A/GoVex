@@ -18,6 +18,8 @@ func (s Style) Merge(override Style) Style {
 		Flex:           pick(s.Flex, override.Flex),
 		FlexGrow:       pick(s.FlexGrow, override.FlexGrow),
 		FlexShrink:     pick(s.FlexShrink, override.FlexShrink),
+		AlignSelf:      pick(s.AlignSelf, override.AlignSelf),
+		JustifySelf:    pick(s.JustifySelf, override.JustifySelf),
 		GridCols:       pick(s.GridCols, override.GridCols),
 
 		GridTemplateColumns: pick(s.GridTemplateColumns, override.GridTemplateColumns),
@@ -39,27 +41,65 @@ func (s Style) Merge(override Style) Style {
 		Left:                pick(s.Left, override.Left),
 		ZIndex:              pick(s.ZIndex, override.ZIndex),
 		Overflow:            pick(s.Overflow, override.Overflow),
+		OverflowX:           pick(s.OverflowX, override.OverflowX),
+		OverflowY:           pick(s.OverflowY, override.OverflowY),
 		BoxSizing:           pick(s.BoxSizing, override.BoxSizing),
+		ObjectFit:           pick(s.ObjectFit, override.ObjectFit),
+		AspectRatio:         pick(s.AspectRatio, override.AspectRatio),
 		Margin:              pick(s.Margin, override.Margin),
+		MarginTop:           pick(s.MarginTop, override.MarginTop),
+		MarginRight:         pick(s.MarginRight, override.MarginRight),
+		MarginBottom:        pick(s.MarginBottom, override.MarginBottom),
+		MarginLeft:          pick(s.MarginLeft, override.MarginLeft),
 		Padding:             pick(s.Padding, override.Padding),
+		PaddingTop:          pick(s.PaddingTop, override.PaddingTop),
+		PaddingRight:        pick(s.PaddingRight, override.PaddingRight),
+		PaddingBottom:       pick(s.PaddingBottom, override.PaddingBottom),
+		PaddingLeft:         pick(s.PaddingLeft, override.PaddingLeft),
 		Bg:                  pick(s.Bg, override.Bg),
 		Color:               pick(s.Color, override.Color),
 		Border:              pick(s.Border, override.Border),
+		BorderTop:           pick(s.BorderTop, override.BorderTop),
+		BorderRight:         pick(s.BorderRight, override.BorderRight),
+		BorderBottom:        pick(s.BorderBottom, override.BorderBottom),
+		BorderLeft:          pick(s.BorderLeft, override.BorderLeft),
+		BorderColor:         pick(s.BorderColor, override.BorderColor),
+		BorderCollapse:      pick(s.BorderCollapse, override.BorderCollapse),
 		Radius:              pick(s.Radius, override.Radius),
 		Shadow:              pick(s.Shadow, override.Shadow),
 		BackdropFilter:      pick(s.BackdropFilter, override.BackdropFilter),
 		Opacity:             pick(s.Opacity, override.Opacity),
+		Content:             pick(s.Content, override.Content),
 		Cursor:              pick(s.Cursor, override.Cursor),
+		PointerEvents:       pick(s.PointerEvents, override.PointerEvents),
+		Visibility:          pick(s.Visibility, override.Visibility),
 		UserSelect:          pick(s.UserSelect, override.UserSelect),
+		Outline:             pick(s.Outline, override.Outline),
+		OutlineOffset:       pick(s.OutlineOffset, override.OutlineOffset),
+		Resize:              pick(s.Resize, override.Resize),
+		Appearance:          pick(s.Appearance, override.Appearance),
+		AccentColor:         pick(s.AccentColor, override.AccentColor),
+		ListStyle:           pick(s.ListStyle, override.ListStyle),
 		Transform:           pick(s.Transform, override.Transform),
 		Transition:          pick(s.Transition, override.Transition),
 		Animation:           pick(s.Animation, override.Animation),
 		FontFamily:          pick(s.FontFamily, override.FontFamily),
 		FontSize:            pick(s.FontSize, override.FontSize),
 		FontWeight:          pick(s.FontWeight, override.FontWeight),
+		FontStyle:           pick(s.FontStyle, override.FontStyle),
+		FontVariantNumeric:  pick(s.FontVariantNumeric, override.FontVariantNumeric),
 		TextAlign:           pick(s.TextAlign, override.TextAlign),
+		TextDecoration:      pick(s.TextDecoration, override.TextDecoration),
+		TextUnderlineOffset: pick(s.TextUnderlineOffset, override.TextUnderlineOffset),
+		TextTransform:       pick(s.TextTransform, override.TextTransform),
+		WhiteSpace:          pick(s.WhiteSpace, override.WhiteSpace),
+		TextOverflow:        pick(s.TextOverflow, override.TextOverflow),
+		OverflowWrap:        pick(s.OverflowWrap, override.OverflowWrap),
+		WordBreak:           pick(s.WordBreak, override.WordBreak),
 		LineHeight:          pick(s.LineHeight, override.LineHeight),
 		LetterSpacing:       pick(s.LetterSpacing, override.LetterSpacing),
+		VerticalAlign:       pick(s.VerticalAlign, override.VerticalAlign),
+		ClipPath:            pick(s.ClipPath, override.ClipPath),
 		ContainerType:       pick(s.ContainerType, override.ContainerType),
 		ContainerName:       pick(s.ContainerName, override.ContainerName),
 		Sm:                  mergeStylePtr(s.Sm, override.Sm),
@@ -68,12 +108,31 @@ func (s Style) Merge(override Style) Style {
 		Xl:                  mergeStylePtr(s.Xl, override.Xl),
 		Hover:               mergeStylePtr(s.Hover, override.Hover),
 		Focus:               mergeStylePtr(s.Focus, override.Focus),
+		FocusVisible:        mergeStylePtr(s.FocusVisible, override.FocusVisible),
 		Active:              mergeStylePtr(s.Active, override.Active),
+		Disabled:            mergeStylePtr(s.Disabled, override.Disabled),
 		Dark:                mergeStylePtr(s.Dark, override.Dark),
 		ReducedMotion:       mergeStylePtr(s.ReducedMotion, override.ReducedMotion),
 	}
+	// GridTemplateColumns takes precedence over GridCols in appendCSS, so an
+	// override of one must drop the base's conflicting value of the other.
+	if override.GridCols != "" && override.GridTemplateColumns == "" {
+		out.GridTemplateColumns = ""
+	}
+	if override.GridTemplateColumns != "" && override.GridCols == "" {
+		out.GridCols = ""
+	}
 	if len(s.Keyframes) > 0 || len(override.Keyframes) > 0 {
 		out.Keyframes = mergeKeyframes(s.Keyframes, override.Keyframes)
+	}
+	if len(s.Rules) > 0 || len(override.Rules) > 0 {
+		out.Rules = make(map[string]*Style, len(s.Rules)+len(override.Rules))
+		for k, v := range s.Rules {
+			out.Rules[k] = mergeStylePtr(v, nil)
+		}
+		for k, v := range override.Rules {
+			out.Rules[k] = mergeStylePtr(out.Rules[k], v)
+		}
 	}
 	if len(s.Container) > 0 || len(override.Container) > 0 {
 		out.Container = make(map[string]*Style, len(s.Container)+len(override.Container))

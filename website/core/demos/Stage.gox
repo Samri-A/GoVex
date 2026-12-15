@@ -1,36 +1,39 @@
 mod demos
 
-// Stage mounts the example that belongs to a page.
+import "website/core/theme"
+
+// Stage mounts the example that belongs to a page. The examples show what passes between
+// browser and server, so the two that could run in the browser stay on the server.
 export component Stage(slug string) {
     return (
-        <div class="stage">
+        <div class="stage" style={theme.Stage}>
             @go(switch slug {
             case "pixel-wall":
-                <PixelWall />
+                    <PixelWall />
             case "worker-pool":
-                <WorkerPool />
+                    <WorkerPool />
             case "tiny-sheet":
-                <TinySheet />
+                    <TinySheet />
             case "fractal":
-                <Fractal />
+                    <Fractal />
             case "split-bill":
-                <SplitBill />
+                    <SplitBill server />
             case "package-search":
-                <PackageSearch />
+                    <PackageSearch />
             case "reading-list":
-                <ReadingList />
+                    <ReadingList server />
             case "undo-board":
-                <UndoBoard />
+                    <UndoBoard />
             case "regex-lab":
-                <RegexLab />
+                    <RegexLab />
             case "minesweeper":
-                <Minesweeper />
+                    <Minesweeper />
             case "gofmt":
-                <Gofmt />
+                    <Gofmt />
             case "auto-grid":
-                <AutoGrid />
+                    <AutoGrid />
             case "browser-bridge":
-                <BrowserBridge />
+                    <BrowserBridge />
             })
         </div>
     )

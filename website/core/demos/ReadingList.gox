@@ -3,6 +3,7 @@ mod demos
 import (
     "slices"
     "strings"
+    "website/core/theme"
 )
 
 type book struct {
@@ -19,19 +20,19 @@ export component ReadingList() {
         {ID: 2, Title: "Concurrency in Go"},
     }
 
-    add := func() {
-        name := strings.TrimSpace(title)
-        if name == "" || len(name) > 120 || len(books) >= 12 {
-            return
-        }
-        books = append(books, book{ID: nextID, Title: name})
-        nextID++
-        title = ""
-    }
+	add := func() {
+		name := strings.TrimSpace(title)
+		if name == "" || len(name) > 120 || len(books) >= 12 {
+			return
+		}
+		books = append(books, book{ID: nextID, Title: name})
+		nextID++
+		title = ""
+	}
 
     return (
-        <div class="stack">
-            <div class="field-row">
+        <div style={theme.DemoStack}>
+            <div style={theme.DemoFieldRow}>
                 <label class="field">
                     <span>Book title</span>
                     <input
@@ -47,33 +48,33 @@ export component ReadingList() {
                         }}
                     />
                 </label>
-                <button type="button" class="btn" onClick={add}>Add</button>
+                <button type="button" style={theme.Btn} onClick={add}>Add</button>
             </div>
             <p class="hint">Enter adds the title. Escape clears the field.</p>
             @go(if len(books) == 0 {
-                <div class="empty">
-                    <strong>Nothing on the list</strong>
-                    <span>Type a title and press Enter.</span>
-                </div>
+                    <div style={theme.DemoEmpty}>
+                        <strong>Nothing on the list</strong>
+                        <span>Type a title and press Enter.</span>
+                    </div>
             })
-            <ul class="rows">
+            <ul style={theme.DemoRows}>
                 @go(for i := range books {
-                    <li key={books[i].ID}>
-                        <button
-                            type="button"
-                            class="tick"
-                            aria-pressed={books[i].Read}
-                            aria-label={"Mark " + books[i].Title + " as read"}
-                            onClick={() => books[i].Read = !books[i].Read}
-                        ><i class="ic ic-check" aria-hidden="true"></i></button>
-                        <span>{books[i].Title}</span>
-                        <button
-                            type="button"
-                            class="link"
-                            aria-label={"Remove " + books[i].Title}
-                            onClick={() => books = slices.Delete(books, i, i+1)}
-                        ><i class="ic ic-trash-2" aria-hidden="true"></i></button>
-                    </li>
+                        <li key={books[i].ID}>
+                            <button
+                                type="button"
+                                style={theme.DemoTick}
+                                aria-pressed={books[i].Read}
+                                aria-label={"Mark " + books[i].Title + " as read"}
+                                onClick={() => books[i].Read = !books[i].Read}
+                            ><i class="ic ic-check" aria-hidden="true"></i></button>
+                            <span>{books[i].Title}</span>
+                            <button
+                                type="button"
+                                class="link"
+                                aria-label={"Remove " + books[i].Title}
+                                onClick={() => books = slices.Delete(books, i, i+1)}
+                            ><i class="ic ic-trash-2" aria-hidden="true"></i></button>
+                        </li>
                 })
             </ul>
         </div>

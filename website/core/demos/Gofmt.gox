@@ -3,6 +3,7 @@ mod demos
 import (
     "go/format"
     "strings"
+    "website/core/theme"
 )
 
 const ragged = `package main
@@ -18,26 +19,26 @@ export component Gofmt() {
     state problem = ""
     state note = ""
 
-    run := func() {
-        problem, note = "", ""
-        out, err := format.Source([]byte(source))
-        if err != nil {
-            problem = "Line " + strings.TrimSpace(err.Error())
-            return
-        }
-        note = "Formatted"
-        if string(out) == source {
-            note = "Already formatted"
-        }
-        source = string(out)
-    }
+	run := func() {
+		problem, note = "", ""
+		out, err := format.Source([]byte(source))
+		if err != nil {
+			problem = "Line " + strings.TrimSpace(err.Error())
+			return
+		}
+		note = "Formatted"
+		if string(out) == source {
+			note = "Already formatted"
+		}
+		source = string(out)
+	}
 
-    reset := func() {
-        source, problem, note = ragged, "", ""
-    }
+	reset := func() {
+		source, problem, note = ragged, "", ""
+	}
 
     return (
-        <div class="stack">
+        <div style={theme.DemoStack}>
             <label class="field">
                 <span>Go source</span>
                 <textarea
@@ -48,15 +49,15 @@ export component Gofmt() {
                     bind={source}
                 ></textarea>
             </label>
-            <div class="toolbar">
-                <button type="button" class="btn" onClick={run}>Format</button>
-                <button type="button" class="btn quiet" onClick={reset}>
+            <div style={theme.DemoToolbar}>
+                <button type="button" style={theme.Btn} onClick={run}>Format</button>
+                <button type="button" style={theme.BtnQuiet} onClick={reset}>
                     <i class="ic ic-rotate-ccw" aria-hidden="true"></i>Start over
                 </button>
                 <p class="hint" role="status">{note}</p>
             </div>
             @go(if problem != "" {
-                <p class="hint bad" role="alert">{problem}</p>
+                    <p class="hint bad" role="alert">{problem}</p>
             })
         </div>
     )

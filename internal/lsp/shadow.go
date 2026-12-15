@@ -18,6 +18,7 @@ var (
 	reModDecl         = regexp.MustCompile(`^(\s*)mod(\s+)([a-zA-Z_][a-zA-Z0-9_]*)`)
 	reExportComp      = regexp.MustCompile(`^(\s*)export\s+component(\s+)([a-zA-Z_][a-zA-Z0-9_]*)\s*\((.*)$`)
 	reLocalComp       = regexp.MustCompile(`^(\s*)component(\s+)([a-zA-Z_][a-zA-Z0-9_]*)\s*\((.*)$`)
+	reServerFunc      = regexp.MustCompile(`^(\s*)server\s+(func\s.*)$`)
 	reAppBlockStart   = regexp.MustCompile(`^\s*app\s*\{`)
 	reRoutesStart     = regexp.MustCompile(`^\s*(?:export\s+)?routes(?:\s+([a-zA-Z_][a-zA-Z0-9_]*))?\s*\{`)
 	reGuardStmt       = regexp.MustCompile(`^(\s*)guard(\s+)(.*)$`)
@@ -100,7 +101,7 @@ func buildShadowGo(goxText string) shadowDoc {
 			}
 			continue
 		}
-		if idx := strings.Index(line, "@style("); idx != -1 {
+		if idx := indexCodeDirective(line, "@style("); idx != -1 {
 			styleParenDepth = countParenDelta(line[idx:])
 			out[i] = "// @style"
 			if styleParenDepth > 0 {
@@ -125,10 +126,11 @@ func buildShadowGo(goxText string) shadowDoc {
 
 			// Check if we're inside `@go(...)` within HTML
 			if inGoBlock {
+				prevDepth := goBlockParenDepth
 				goBlockParenDepth += countParenDelta(line)
 				if goBlockParenDepth <= 0 {
 					inGoBlock = false
-					out[i] = "// end @go"
+					out[i] = stripClosingGoBlockParen(line, prevDepth)
 					continue
 				}
 				// Strip any inline JSX tags inside @go(...) while keeping Go statements & {expr}
@@ -141,8 +143,7 @@ func buildShadowGo(goxText string) shadowDoc {
 			}
 
 			if idx := strings.Index(line, "@go("); idx != -1 {
-				goBlockParenDepth = countParenDelta(line[idx:])
-				out[i] = "// @go"
+				out[i], goBlockParenDepth = sanitizeAtGoLine(line, idx)
 				if goBlockParenDepth > 0 {
 					inGoBlock = true
 				}
@@ -216,6 +217,14 @@ func buildShadowGo(goxText string) shadowDoc {
 				return match
 			})
 			out[i] = line
+			continue
+		}
+
+		// 6b. `server func Name(...)` -> `func Name(...)` (drop the `server ` prefix, keep columns tracked)
+		if m := reServerFunc.FindStringSubmatch(line); m != nil {
+			newLine := m[1] + m[2]
+			deltas[i] = len(newLine) - len(line)
+			out[i] = newLine
 			continue
 		}
 
@@ -304,12 +313,12 @@ func buildShadowGo(goxText string) shadowDoc {
 		}
 
 		// 11. Replace `@js[T](...)` and `@js(...)` on Go lines so `gopls` parses valid Go
-		if idx := strings.Index(line, "@js"); idx != -1 {
+		if idx := indexCodeDirective(line, "@js(", "@js["); idx != -1 {
 			if delta := countParenDelta(line[idx:]); delta > 0 {
 				inJSBlock = true
 				jsParenDepth = delta
 			}
-			out[i] = sanitizeJSOnGoLine(line)
+			out[i] = line[:idx] + sanitizeJSOnGoLine(line[idx:])
 			continue
 		}
 
@@ -449,6 +458,46 @@ func skipStringLiteral(s string, i int) int {
 	return i + 1
 }
 
+// indexCodeDirective finds the first directive outside same-line Go literals and comments.
+func indexCodeDirective(line string, markers ...string) int {
+	if !strings.ContainsRune(line, '@') {
+		return -1
+	}
+	for i := 0; i < len(line); {
+		switch line[i] {
+		case '"', '\'', '`':
+			next := skipStringLiteral(line, i)
+			if next == i+1 {
+				return -1
+			}
+			i = next
+		case '/':
+			switch {
+			case strings.HasPrefix(line[i:], "//"):
+				return -1
+			case strings.HasPrefix(line[i:], "/*"):
+				end := strings.Index(line[i+2:], "*/")
+				if end == -1 {
+					return -1
+				}
+				i += end + 4
+			default:
+				i++
+			}
+		case '@':
+			for _, marker := range markers {
+				if strings.HasPrefix(line[i:], marker) {
+					return i
+				}
+			}
+			i++
+		default:
+			i++
+		}
+	}
+	return -1
+}
+
 // extractGoExprStatements pulls Go expressions inside `{...}` on an HTML line
 // (skipping `@js(...)`, arrow functions `=>`, and ternary `? :`), padding with spaces
 // so each expression begins at its exact original column index for `gopls` hover & go-to-def.
@@ -473,15 +522,25 @@ func extractGoExprStatements(line string) string {
 			}
 			j++
 		}
+		var rawExpr string
 		if depth != 0 {
-			break
+			rawExpr = line[start:]
+			i = len(line)
+		} else {
+			rawExpr = line[start : j-1]
+			i = j - 1
 		}
-		rawExpr := line[start : j-1]
-		i = j - 1
 
+		if indexCodeDirective(rawExpr, "@js(", "@js[") != -1 {
+			continue
+		}
+		if arrowIdx := strings.Index(rawExpr, "=>"); arrowIdx != -1 {
+			rawExpr = rawExpr[arrowIdx+2:]
+			start += arrowIdx + 2
+		}
 		trimmedLeft := strings.TrimLeft(rawExpr, " \t")
 		expr := strings.TrimRight(trimmedLeft, " \t")
-		if expr == "" || strings.Contains(expr, "@js") || strings.Contains(expr, "=>") || strings.Contains(expr, "?") {
+		if expr == "" || strings.Contains(expr, "?") {
 			continue
 		}
 
@@ -498,4 +557,66 @@ func extractGoExprStatements(line string) string {
 		b.WriteString(expr)
 	}
 	return b.String()
+}
+
+// sanitizeAtGoLine strips `@go(` (and its closing `)` when single-line) into
+// spaces of identical length so Go statements and expressions keep their exact
+// columns and brace balance for `gopls`.
+func sanitizeAtGoLine(line string, idx int) (string, int) {
+	delta := countParenDelta(line[idx:])
+	prefix := line[:idx]
+	if strings.TrimSpace(prefix) != "" {
+		prefix = strings.Repeat(" ", idx)
+	}
+	if delta > 0 {
+		body := line[idx+4:]
+		if strings.HasPrefix(strings.TrimSpace(body), "<") {
+			return strings.Repeat(" ", idx+4) + strings.TrimLeft(extractGoExprStatements(body), " "), delta
+		}
+		return prefix + "    " + body, delta
+	}
+	closeIdx := findMatchingParenIdx(line, idx+3)
+	inner := line[idx+4 : closeIdx]
+	if strings.Contains(inner, "<") {
+		return "// @go", 0
+	}
+	return prefix + "    " + inner + " " + line[closeIdx+1:], 0
+}
+
+// stripClosingGoBlockParen removes the `)` that closes a multi-line `@go(...)`
+// block while preserving any preceding Go tokens (such as `}` in `})`).
+func stripClosingGoBlockParen(line string, prevDepth int) string {
+	depth := prevDepth
+	closeIdx := -1
+	for i := 0; i < len(line); i++ {
+		ch := line[i]
+		if ch == '"' || ch == '\'' || ch == '`' {
+			i = skipStringLiteral(line, i) - 1
+			continue
+		}
+		if ch == '/' && i+1 < len(line) && line[i+1] == '/' {
+			break
+		}
+		if ch == '(' {
+			depth++
+		} else if ch == ')' {
+			depth--
+			if depth <= 0 {
+				closeIdx = i
+				break
+			}
+		}
+	}
+	if closeIdx == -1 {
+		return "// end @go"
+	}
+	before := line[:closeIdx]
+	trimmedBefore := strings.TrimSpace(before)
+	if trimmedBefore == "" {
+		return "// end @go"
+	}
+	if strings.HasPrefix(trimmedBefore, "<") {
+		return extractGoExprStatements(before)
+	}
+	return before + " " + line[closeIdx+1:]
 }

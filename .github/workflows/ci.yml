@@ -19,6 +19,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      - name: Guard private directory and gitignore rule
+        if: runner.os == 'Linux'
+        run: |
+          if git ls-files --error-unmatch private/ >/dev/null 2>&1 || [ -d private ]; then
+            echo "Error: private/ must remain untracked and excluded from the repository."
+            exit 1
+          fi
+          if ! grep -qx 'private/' .gitignore; then
+            echo "Error: private/ must remain ignored in .gitignore."
+            exit 1
+          fi
+
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
@@ -63,6 +75,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      - name: Guard private directory and gitignore rule
+        if: runner.os == 'Linux'
+        run: |
+          if git ls-files --error-unmatch private/ >/dev/null 2>&1 || [ -d private ]; then
+            echo "Error: private/ must remain untracked and excluded from the repository."
+            exit 1
+          fi
+          if ! grep -qx 'private/' .gitignore; then
+            echo "Error: private/ must remain ignored in .gitignore."
+            exit 1
+          fi
+
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
@@ -88,6 +112,18 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+
+      - name: Guard private directory and gitignore rule
+        if: runner.os == 'Linux'
+        run: |
+          if git ls-files --error-unmatch private/ >/dev/null 2>&1 || [ -d private ]; then
+            echo "Error: private/ must remain untracked and excluded from the repository."
+            exit 1
+          fi
+          if ! grep -qx 'private/' .gitignore; then
+            echo "Error: private/ must remain ignored in .gitignore."
+            exit 1
+          fi
         with:
           fetch-depth: 0
 

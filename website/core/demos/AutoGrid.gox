@@ -3,6 +3,7 @@ mod demos
 import (
     "fmt"
     "govex/styles"
+    "website/core/theme"
 )
 
 export component AutoGrid() {
@@ -11,8 +12,8 @@ export component AutoGrid() {
     derived grid = styles.AutoGrid(fmt.Sprintf("%dpx", width), fmt.Sprintf("%dpx", gap))
 
     return (
-        <div class="stack">
-            <div class="split-inputs two">
+        <div style={theme.DemoAutoGridStack}>
+            <div style={theme.DemoSplitInputsTwo}>
                 <label class="slider">
                     <span>Narrowest column</span>
                     <b>{width}px</b>
@@ -26,7 +27,7 @@ export component AutoGrid() {
             </div>
             <div style={grid}>
                 @go(for i := range 9 {
-                    <div class={fmt.Sprintf("tile tile-%d", i%4)}>{i + 1}</div>
+                        <div class={fmt.Sprintf("tile tile-%d", i%4)}>{i + 1}</div>
                 })
             </div>
         </div>

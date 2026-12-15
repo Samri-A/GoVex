@@ -6,12 +6,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
+	"math"
 	"reflect"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 // Generated code registers client components and flow intents here for client.js.
@@ -20,13 +23,25 @@ var clientComponents struct {
 	runtime string
 	script  string // Built on first use
 	names   map[reflect.Type]string
-	js      map[string]string // By name
-	intents map[string]string // Pure flow intent functions by content hash
+	props   map[reflect.Type]bool // Components whose constructor takes parameters
+	js      map[string]string     // Root components by hashed name
+	childJS map[string]string     // Child components by "pkg.Comp"
+	intents map[string]string     // Pure flow intent functions by content hash
 }
 
 // RegisterClient is called by generated code. js is a JavaScript function that returns the
 // same HTML as comp, runtime the helpers it needs, and styles the typed styles it uses.
 func RegisterClient(comp Component, name, js, runtime string, styles ...any) {
+	registerClient(comp, false, name, js, runtime, styles)
+}
+
+// RegisterClientProps is RegisterClient for a component whose constructor takes parameters.
+// It runs in the browser where generated code renders it with RenderChildProps.
+func RegisterClientProps(comp Component, name, js, runtime string, styles ...any) {
+	registerClient(comp, true, name, js, runtime, styles)
+}
+
+func registerClient(comp Component, props bool, name, js, runtime string, styles []any) {
 	list := make([]clientStyle, len(styles))
 	for i, s := range styles {
 		list[i] = newClientStyle(s)
@@ -41,13 +56,40 @@ func RegisterClient(comp Component, name, js, runtime string, styles ...any) {
 	c.Lock()
 	defer c.Unlock()
 	if c.names == nil {
-		c.names, c.js = map[reflect.Type]string{}, map[string]string{}
+		c.names, c.js, c.childJS = map[reflect.Type]string{}, map[string]string{}, map[string]string{}
 	}
+	if c.props == nil {
+		c.props = map[reflect.Type]bool{}
+	}
+	c.props[reflect.TypeOf(comp)] = props
 	// The hash keeps a tab that was open during an upgrade from running the old code for
 	// a component that changed.
 	sum := sha256.Sum256([]byte(runtime + js))
-	name += "." + hex.EncodeToString(sum[:4])
-	c.names[reflect.TypeOf(comp)], c.js[name] = name, js
+	hashed := name + "." + hex.EncodeToString(sum[:4])
+	c.names[reflect.TypeOf(comp)], c.js[hashed], c.childJS[name] = hashed, js, js
+	c.runtime, c.script = runtime, ""
+}
+
+// RegisterClientChild registers a translated component that takes props, so translated
+// parent components can render it in the browser via ctx.RenderChild.
+func RegisterClientChild(name, js, runtime string, styles ...any) {
+	list := make([]clientStyle, len(styles))
+	for i, s := range styles {
+		list[i] = newClientStyle(s)
+	}
+	data, err := json.Marshal(list)
+	if err != nil {
+		panic(err)
+	}
+	js = "{styles: " + string(data) + ", mount: " + strings.TrimSpace(js) + "}"
+
+	c := &clientComponents
+	c.Lock()
+	defer c.Unlock()
+	if c.childJS == nil {
+		c.childJS = map[string]string{}
+	}
+	c.childJS[name] = js
 	c.runtime, c.script = runtime, ""
 }
 
@@ -56,16 +98,24 @@ func ClientScript() string {
 	c := &clientComponents
 	c.Lock()
 	defer c.Unlock()
-	if c.script == "" && (len(c.js) > 0 || len(c.intents) > 0) {
+	if c.script == "" && (len(c.js) > 0 || len(c.childJS) > 0 || len(c.intents) > 0) {
 		names := make([]string, 0, len(c.js))
 		for name := range c.js {
 			names = append(names, name)
 		}
 		sort.Strings(names)
+		childNames := make([]string, 0, len(c.childJS))
+		for name := range c.childJS {
+			childNames = append(childNames, name)
+		}
+		sort.Strings(childNames)
 		var b strings.Builder
-		b.WriteString(c.runtime + "\nconst goxComponents = {};\n")
+		b.WriteString(c.runtime + "\nconst goxComponents = {};\nconst goxChildComponents = {};\n")
 		for _, name := range names {
 			b.WriteString("goxComponents[" + strconv.Quote(name) + "] = " + c.js[name] + ";\n")
+		}
+		for _, name := range childNames {
+			b.WriteString("goxChildComponents[" + strconv.Quote(name) + "] = " + c.childJS[name] + ";\n")
 		}
 		if len(c.intents) > 0 {
 			ids := make([]string, 0, len(c.intents))
@@ -112,17 +162,62 @@ func newClientStyle(v any) clientStyle {
 	return s
 }
 
-func clientName(comp Component) string {
+// clientName returns the name comp runs under in the browser, and whether its constructor
+// takes parameters.
+func clientName(comp Component) (string, bool) {
 	c := &clientComponents
 	c.RLock()
 	defer c.RUnlock()
-	return c.names[reflect.TypeOf(comp)]
+	t := reflect.TypeOf(comp)
+	return c.names[t], c.props[t]
+}
+
+// maxSafe is the largest whole number JavaScript holds exactly.
+const maxSafe = 1<<53 - 1
+
+// clientProps encodes the values passed to a constructor for client.js. It reports false
+// for a value that the browser would not read back as the same value.
+func clientProps(vals []any) (string, bool) {
+	out := make([]any, len(vals))
+	for i, v := range vals {
+		r := reflect.ValueOf(v)
+		switch r.Kind() {
+		case reflect.Bool:
+			out[i] = r.Bool()
+		case reflect.String:
+			if !utf8.ValidString(r.String()) {
+				return "", false
+			}
+			out[i] = r.String()
+		case reflect.Int, reflect.Int64:
+			if n := r.Int(); n > maxSafe || n < -maxSafe {
+				return "", false
+			}
+			out[i] = r.Int()
+		case reflect.Float64:
+			f := r.Float()
+			if math.IsInf(f, 0) || math.IsNaN(f) || (f == 0 && math.Signbit(f)) {
+				return "", false
+			}
+			out[i] = f
+		default:
+			return "", false
+		}
+	}
+	// The attribute is escaped when it is written, so the JSON needs no HTML escaping.
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(out); err != nil {
+		return "", false
+	}
+	return strings.TrimSuffix(b.String(), "\n"), true
 }
 
 // renderClientChild renders a component the browser can run, and names it on its first
 // element. Its event IDs do not depend on the rest of the page, so as long as the browser
 // runs it, the server has nothing to send for it.
-func (c *Context) renderClientChild(w io.Writer, name, scope string, comp Component) error {
+func (c *Context) renderClientChild(w io.Writer, name, scope string, comp Component, props string) error {
 	id := scopeHash(scope)
 	c.mu.Lock()
 	prefix, seq := c.evtPrefix, c.evtSeq
@@ -136,17 +231,22 @@ func (c *Context) renderClientChild(w io.Writer, name, scope string, comp Compon
 
 	var buf bytes.Buffer
 	err := c.Scoped(scope, comp).Render(&buf)
-	html := buf.Bytes()
-	if end := tagNameEnd(html); end > 0 && err == nil {
-		if _, err := w.Write(html[:end]); err != nil {
+	out := buf.Bytes()
+	if end := tagNameEnd(out); end > 0 && err == nil {
+		if _, err := w.Write(out[:end]); err != nil {
 			return err
 		}
 		if _, err := io.WriteString(w, ` data-gox-client="`+name+`" data-gox-client-id="`+id+`"`); err != nil {
 			return err
 		}
-		html = html[end:]
+		if props != "" {
+			if _, err := io.WriteString(w, ` data-gox-client-props="`+html.EscapeString(props)+`"`); err != nil {
+				return err
+			}
+		}
+		out = out[end:]
 	}
-	if _, werr := w.Write(html); err == nil {
+	if _, werr := w.Write(out); err == nil {
 		err = werr
 	}
 	return err

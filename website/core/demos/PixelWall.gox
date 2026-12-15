@@ -3,6 +3,7 @@ mod demos
 import (
     "fmt"
     "website/core/play"
+    "website/core/theme"
 )
 
 export component PixelWall() {
@@ -11,38 +12,39 @@ export component PixelWall() {
     state row = 0
     state col = 0
 
-    paint := func(r, c int) {
-        row, col = r, c
-        wall.Ctrl.Mutate(func(p *play.Pixels) { p[r][c] = ink })
-    }
+	paint := func(r, c int) {
+		row, col = r, c
+		wall.Ctrl.Mutate(func(p *play.Pixels) { p[r][c] = ink })
+	}
 
-    move := func(key string) {
-        switch key {
-        case "ArrowUp":
-            row = max(row-1, 0)
-        case "ArrowDown":
-            row = min(row+1, play.WallRows-1)
-        case "ArrowLeft":
-            col = max(col-1, 0)
-        case "ArrowRight":
-            col = min(col+1, play.WallCols-1)
-        case " ":
-            paint(row, col)
-        }
-    }
+	move := func(key string) {
+		switch key {
+		case "ArrowUp":
+			row = max(row-1, 0)
+		case "ArrowDown":
+			row = min(row+1, play.WallRows-1)
+		case "ArrowLeft":
+			col = max(col-1, 0)
+		case "ArrowRight":
+			col = min(col+1, play.WallCols-1)
+		case " ":
+			paint(row, col)
+		}
+	}
 
     return (
-        <div class="wall">
-            <div class="wall-tools">
-                <div class="swatches" role="group" aria-label="Colour">
+        <div class="wall" style={theme.DemoWall}>
+            <div style={theme.DemoWallTools}>
+                <div style={theme.DemoSwatches} role="group" aria-label="Colour">
                     @go(for i, name := range play.Inks {
-                        <button
-                            type="button"
-                            class={fmt.Sprintf("swatch ink-%d", i)}
-                            aria-pressed={ink == i}
-                            aria-label={name}
-                            onClick={() => ink = i}
-                        ></button>
+                            <button
+                                type="button"
+                                class={fmt.Sprintf("ink-%d", i)}
+                                style={theme.DemoSwatch}
+                                aria-pressed={ink == i}
+                                aria-label={name}
+                                onClick={() => ink = i}
+                            ></button>
                     })
                 </div>
                 <button type="button" class="link" onClick={() => wall.Ctrl.Reset()}>
@@ -50,7 +52,7 @@ export component PixelWall() {
                 </button>
             </div>
             <div
-                class="wall-grid"
+                style={theme.DemoWallGrid}
                 role="application"
                 tabindex="0"
                 data-arrow-keys="1"
@@ -59,14 +61,14 @@ export component PixelWall() {
             >
                 @go(for r := range wall.Data {
                     for c, color := range wall.Data[r] {
-                        <button
-                            type="button"
-                            tabindex="-1"
-                            class={fmt.Sprintf("pixel ink-%d", color)}
-                            data-cursor={r == row && c == col}
-                            aria-label={play.Inks[color]}
-                            onClick={() => paint(r, c)}
-                        ></button>
+                            <button
+                                type="button"
+                                tabindex="-1"
+                                class={fmt.Sprintf("pixel ink-%d", color)}
+                                data-cursor={r == row && c == col}
+                                aria-label={play.Inks[color]}
+                                onClick={() => paint(r, c)}
+                            ></button>
                     }
                 })
             </div>

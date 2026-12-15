@@ -1,6 +1,9 @@
 mod demos
 
-import "fmt"
+import (
+    "fmt"
+    "website/core/theme"
+)
 
 export component SplitBill() {
     state bill = 84.0
@@ -8,8 +11,8 @@ export component SplitBill() {
     derived each = bill / float64(max(people, 1))
 
     return (
-        <div class="split">
-            <div class="split-inputs">
+        <div style={theme.DemoSplit}>
+            <div style={theme.DemoSplitInputs}>
                 <label class="slider">
                     <span>Bill</span>
                     <b>{bill}</b>
@@ -21,7 +24,7 @@ export component SplitBill() {
                     <input type="range" min="1" max="12" bind:live:30={people} />
                 </label>
             </div>
-            <output class="split-each">
+            <output style={theme.DemoSplitEach}>
                 <strong>{fmt.Sprintf("%.2f", each)}</strong>
                 <span>each</span>
             </output>

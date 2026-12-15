@@ -179,6 +179,15 @@ func (c *compiler) compile() ([]byte, error) {
 		return nil, err
 	}
 
+	serverFuncs, err := c.validateAndCollectServerFuncs()
+	if err != nil {
+		return nil, err
+	}
+	if len(serverFuncs) > 0 {
+		c.usesFmt = true
+		c.usesRuntime = true
+	}
+
 	// Render components and routes into a body buffer first so we know which stdlib imports are needed (e.g. fmt, strconv).
 	var body bytes.Buffer
 	if c.file.App != nil {
@@ -223,6 +232,7 @@ func (c *compiler) compile() ([]byte, error) {
 		c.buf.WriteString(decl.Code)
 		c.buf.WriteString("\n\n")
 	}
+	c.emitServerFuncs(pkgName, serverFuncs)
 	c.buf.Write(body.Bytes())
 
 	raw := c.buf.Bytes()

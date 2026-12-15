@@ -1,6 +1,9 @@
 mod demos
 
-import "website/core/play"
+import (
+    "website/core/play"
+    "website/core/theme"
+)
 
 export component RegexLab() {
     state pattern = `\b\w+@(\w+)\.com\b`
@@ -8,7 +11,7 @@ export component RegexLab() {
     derived result = play.FindMatches(pattern, text)
 
     return (
-        <div class="stack">
+        <div style={theme.DemoStack}>
             <label class="field">
                 <span>Pattern</span>
                 <input
@@ -29,11 +32,11 @@ export component RegexLab() {
                     bind:live:80={text}
                 ></textarea>
             </label>
-            <pre class="matches">@go(for _, part := range result.Parts {
+            <pre style={theme.DemoMatches}>@go(for _, part := range result.Parts {
                 if part.Match {
-                    <mark>{part.Text}</mark>
+                            <mark>{part.Text}</mark>
                 } else {
-                    <span>{part.Text}</span>
+                            <span>{part.Text}</span>
                 }
             })</pre>
         </div>

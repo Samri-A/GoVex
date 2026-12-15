@@ -1,59 +1,60 @@
 mod pages
 
+from "ui" use { ExampleCard }
+
 import (
     "govex/router"
     "website/core/catalog"
     "website/core/theme"
 )
 
-from "ui" use { ExampleCard }
-
 export component Examples(nav *router.Nav) {
     state topic = ""
-    nav.SetTitle("Examples")
-    nav.SetMeta("description", "Runnable GoVex examples: minimal starters, multi-page routing, nested layouts, Go guards, and modular pkg/flow stores.")
-    nav.SetProperty("og:title", "GoVex Examples & Routing Tour")
-    nav.SetProperty("og:description", "Explore runnable GoVex apps and a live WebSocket playground with multi-page routing, persistent layouts, and Go guards.")
-    nav.SetProperty("og:image", "https://govex-website.onrender.com/logo-dark.png")
-    nav.SetProperty("og:type", "website")
-    nav.SetCanonical("https://govex-website.onrender.com/examples")
+	nav.SetTitle("Examples")
+	nav.SetMeta("description", "Runnable GoVex examples: minimal starters, multi-page routing, nested layouts, Go guards, and modular pkg/flow stores.")
+	nav.SetProperty("og:title", "GoVex Examples & Routing Tour")
+	nav.SetProperty("og:description", "Explore runnable GoVex apps and a live WebSocket playground with multi-page routing, persistent layouts, and Go guards.")
+	nav.SetProperty("og:image", "https://govex-website.onrender.com/logo-dark.png")
+	nav.SetProperty("og:type", "website")
+	nav.SetCanonical("https://govex-website.onrender.com/examples")
 
     return (
         <div>
             <section style={theme.Top}>
                 <h1 style={theme.PageTitle}>Examples</h1>
                 <p style={theme.Lead}>Thirteen small apps that run in this page. Open one to use it next to the source it was compiled from.</p>
-                <div class="chips" role="group" aria-label="Show">
-                    <button type="button" class="chip" aria-pressed={topic == ""} onClick={() => topic = ""}>All<span>{len(catalog.All())}</span></button>
+                <p style={theme.CompareLink}><router.Link to="/compare">Server or browser<i class="ic ic-arrow-right" aria-hidden="true"></i></router.Link> runs one of them both ways side by side, next to templ, html/template and Next.js.</p>
+                <div style={theme.Chips} role="group" aria-label="Show">
+                    <button type="button" style={theme.Chip} aria-pressed={topic == ""} onClick={() => topic = ""}>All<span>{len(catalog.All())}</span></button>
                     @go(for _, t := range catalog.Topics() {
-                        <button type="button" class="chip" aria-pressed={topic == t.Name} onClick={() => topic = t.Name}>{t.Name}<span>{t.Count}</span></button>
+                            <button type="button" style={theme.Chip} aria-pressed={topic == t.Name} onClick={() => topic = t.Name}>{t.Name}<span>{t.Count}</span></button>
                     })
                 </div>
             </section>
-            <div class="gallery" data-all={topic == ""} style={theme.Gallery}>
+            <div data-all={topic == ""} style={theme.Gallery}>
                 @go(for _, e := range catalog.ByTopic(topic) {
-                    <ExampleCard key={e.Slug} example={e} />
+                        <ExampleCard key={e.Slug} example={e} />
                 })
             </div>
             <section style={theme.Larger}>
                 <h2 style={theme.SmallTitle}>Larger apps in the repository</h2>
-                <div class="table records">
+                <div style={theme.RecordsTable}>
                     <table>
                         <thead>
                             <tr><th scope="col">App</th><th scope="col">What it shows</th><th scope="col">Run it from a clone</th></tr>
                         </thead>
                         <tbody>
                             @go(for _, app := range catalog.Apps {
-                                <tr>
-                                    <th scope="row"><a href={"https://github.com/newoxanamerym/GoVex/tree/master/examples/" + app.Name}>{app.Name}</a></th>
-                                    <td>{app.Does}</td>
-                                    <td>
-                                        <span class="with-copy">
-                                            <code>{"govex dev examples/" + app.Name}</code>
-                                            <button type="button" class="copy icon" data-copy={"govex dev examples/" + app.Name} aria-label={"Copy the command for " + app.Name}><i class="ic ic-copy" aria-hidden="true"></i></button>
-                                        </span>
-                                    </td>
-                                </tr>
+                                    <tr>
+                                        <th scope="row"><a href={"https://github.com/newoxanamerym/GoVex/tree/master/examples/" + app.Name}>{app.Name}</a></th>
+                                        <td>{app.Does}</td>
+                                        <td>
+                                            <span style={theme.WithCopy}>
+                                                <code>{"govex dev examples/" + app.Name}</code>
+                                                <button type="button" class="copy icon" data-copy={"govex dev examples/" + app.Name} aria-label={"Copy the command for " + app.Name}><i class="ic ic-copy" aria-hidden="true"></i></button>
+                                            </span>
+                                        </td>
+                                    </tr>
                             })
                         </tbody>
                     </table>

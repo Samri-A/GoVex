@@ -79,6 +79,40 @@ func TranslateDir(dir, genDir string, env []string) ([]Package, error) {
 		}
 	}
 	sort.Slice(pkgs, func(i, j int) bool { return pkgs[i].ImportPath < pkgs[j].ImportPath })
+
+	// Refuse any translated parent component whose child component stayed on the server.
+	compKey := func(pkgName string, c Component) string {
+		return pkgName + "." + strings.TrimPrefix(strings.TrimPrefix(c.Name, "New"), "new")
+	}
+	translated := map[string]bool{}
+	for _, p := range pkgs {
+		for _, c := range p.Components {
+			if c.JS != "" {
+				translated[compKey(p.Name, c)] = true
+			}
+		}
+	}
+	changed := true
+	for changed {
+		changed = false
+		for pi := range pkgs {
+			for ci := range pkgs[pi].Components {
+				c := &pkgs[pi].Components[ci]
+				if c.JS == "" {
+					continue
+				}
+				for _, childKey := range c.Children {
+					if !translated[childKey] {
+						c.Reasons = append(c.Reasons, "uses server-only child component "+childKey)
+						c.JS = ""
+						delete(translated, compKey(pkgs[pi].Name, *c))
+						changed = true
+						break
+					}
+				}
+			}
+		}
+	}
 	return pkgs, nil
 }
 
@@ -124,7 +158,7 @@ func (im importerFor) Import(path string) (*types.Package, error) {
 func (im *importer) check(l *listed, info *types.Info) (*types.Package, []*ast.File, error) {
 	var files []*ast.File
 	for _, name := range l.GoFiles {
-		f, err := parser.ParseFile(im.fset, filepath.Join(l.Dir, name), nil, parser.SkipObjectResolution)
+		f, err := parser.ParseFile(im.fset, filepath.Join(l.Dir, name), nil, parser.SkipObjectResolution|parser.ParseComments)
 		if f == nil {
 			return nil, nil, err
 		}
@@ -148,9 +182,9 @@ func (im *importer) check(l *listed, info *types.Info) (*types.Package, []*ast.F
 	return pkg, files, firstErr
 }
 
-// RunsInBrowser reports whether client.js can run the component. It cannot pass on
-// parameters yet.
-func (c Component) RunsInBrowser() bool { return c.JS != "" && c.Props == 0 }
+// RunsInBrowser reports whether client.js can run the component. The server sends the
+// values of its parameters, so they must be plain values.
+func (c Component) RunsInBrowser() bool { return c.JS != "" && (c.Props == 0 || c.PlainProps) }
 
 // Register returns a Go file that belongs to p's package and registers c, so that the
 // browser runs it. Every component gets its own file, because the same import name can
@@ -163,9 +197,19 @@ func Register(p Package, c Component, header string) string {
 		}
 	}
 	sort.Strings(imports)
-	args := []string{"(*" + c.Type + ")(nil)", strconv.Quote(p.Name + "." + strings.TrimSuffix(c.Type, "Component")), strconv.Quote(c.JS), strconv.Quote(Runtime)}
-	return fmt.Sprintf("%s\npackage %s\n\nimport (\n%s)\n\nfunc init() {\n\tgoxrt.RegisterClient(%s)\n}\n",
-		header, p.Name, strings.Join(imports, ""), strings.Join(append(args, c.Styles...), ",\n\t\t"))
+	compKey := p.Name + "." + strings.TrimPrefix(strings.TrimPrefix(c.Name, "New"), "new")
+	if c.Props > 0 && !c.PlainProps {
+		args := []string{strconv.Quote(compKey), strconv.Quote(c.JS), strconv.Quote(Runtime)}
+		return fmt.Sprintf("%s\npackage %s\n\nimport (\n%s)\n\nfunc init() {\n\tgoxrt.RegisterClientChild(%s)\n}\n",
+			header, p.Name, strings.Join(imports, ""), strings.Join(append(args, c.Styles...), ",\n\t\t"))
+	}
+	args := []string{"(*" + c.Type + ")(nil)", strconv.Quote(compKey), strconv.Quote(c.JS), strconv.Quote(Runtime)}
+	register := "RegisterClient"
+	if c.Props > 0 {
+		register = "RegisterClientProps"
+	}
+	return fmt.Sprintf("%s\npackage %s\n\nimport (\n%s)\n\nfunc init() {\n\tgoxrt.%s(%s)\n}\n",
+		header, p.Name, strings.Join(imports, ""), register, strings.Join(append(args, c.Styles...), ",\n\t\t"))
 }
 
 // JS returns one script with the runtime and every translated component of pkgs. It

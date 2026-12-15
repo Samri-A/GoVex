@@ -11,6 +11,7 @@ type childEntry struct {
 	comp     Component
 	propsSig string
 	seen     bool
+	props    *string // JSON of the values passed to the constructor, from RenderChildProps
 }
 
 type scopedComponent struct {
@@ -69,8 +70,69 @@ func (c *Context) RenderChild(w io.Writer, key, propsSig string, factory func() 
 	if comp == nil {
 		return nil
 	}
-	if name := clientName(comp); name != "" {
-		return c.renderClientChild(w, name, scope, comp)
+	if name, props := clientName(comp); name != "" && !props {
+		return c.renderClientChild(w, name, scope, comp, "")
+	}
+	return c.Scoped(scope, comp).Render(w)
+}
+
+// RenderChildProps is RenderChild for a component with parameters. factory also returns the
+// values it passed, so that a component that runs in the browser starts there from the
+// same values.
+func (c *Context) RenderChildProps(w io.Writer, key, propsSig string, factory func() (Component, []any)) error {
+	if c == nil {
+		comp, _ := factory()
+		return comp.Render(w)
+	}
+	c.mu.Lock()
+	scope := c.childKeyLocked(key)
+	c.mu.Unlock()
+	var vals []any
+	comp, _ := c.TryMountChild(key, propsSig, func() (Component, bool) {
+		var comp Component
+		comp, vals = factory()
+		return comp, true
+	})
+	if comp == nil {
+		return nil
+	}
+	name, _ := clientName(comp)
+	if name == "" {
+		return c.Scoped(scope, comp).Render(w)
+	}
+	c.mu.Lock()
+	entry := c.children[scope]
+	if entry != nil && entry.comp == comp && vals != nil {
+		props, ok := clientProps(vals)
+		entry.props = nil
+		if ok {
+			entry.props = &props
+		}
+	}
+	var props *string
+	if entry != nil && entry.comp == comp {
+		props = entry.props
+	}
+	c.mu.Unlock()
+	if props == nil {
+		// A value JavaScript cannot hold exactly, so the server runs this instance.
+		return c.Scoped(scope, comp).Render(w)
+	}
+	return c.renderClientChild(w, name, scope, comp, *props)
+}
+
+// RenderChildOnServer is RenderChild for an instance that stays on the server even when
+// the component also runs in the browser, as `<Comp server />` asks.
+func (c *Context) RenderChildOnServer(w io.Writer, key, propsSig string, factory func() Component) error {
+	if c == nil {
+		return factory().Render(w)
+	}
+	c.mu.Lock()
+	scope := c.childKeyLocked(key)
+	c.mu.Unlock()
+	comp := c.MountChild(key, propsSig, factory)
+	if comp == nil {
+		return nil
 	}
 	return c.Scoped(scope, comp).Render(w)
 }

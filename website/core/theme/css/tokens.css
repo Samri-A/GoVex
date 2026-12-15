@@ -1,0 +1,118 @@
+/* Tokens, controls, prose and the example apps. Page layout is typed Go in core/theme/styles.go. */
+
+@font-face {
+  font-family: "Red Hat Display";
+  src: url(/fonts/red-hat-display.woff2) format("woff2");
+  font-weight: 700 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Red Hat Text";
+  src: url(/fonts/red-hat-text.woff2) format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Red Hat Mono";
+  src: url(/fonts/red-hat-mono.woff2) format("woff2");
+  font-weight: 400 600;
+  font-display: swap;
+}
+/* Fallbacks shown while a Red Hat font swaps in. Their overrides come from the
+   Red Hat files (ascent 101.8%, descent 30.5%, no line gap) and size-adjust
+   matches their x-height to Arial/system-ui (0.519em), so the swap does not
+   rewrap text and shift the layout underneath. */
+@font-face {
+  font-family: "Red Hat Display Fallback";
+  src: local("Segoe UI"), local("Arial");
+  font-weight: 700 900;
+  ascent-override: 101.8%;
+  descent-override: 30.5%;
+  line-gap-override: 0%;
+  size-adjust: 96.5%;
+}
+@font-face {
+  font-family: "Red Hat Text Fallback";
+  src: local("Segoe UI"), local("Arial");
+  font-weight: 400 700;
+  ascent-override: 101.8%;
+  descent-override: 30.5%;
+  line-gap-override: 0%;
+  size-adjust: 94%;
+}
+@font-face {
+  font-family: "Red Hat Mono Fallback";
+  src: local("Consolas"), local("Courier New");
+  font-weight: 400 600;
+  ascent-override: 101.8%;
+  descent-override: 30.5%;
+  line-gap-override: 0%;
+}
+
+:root {
+  --display:
+    "Red Hat Display", "Red Hat Display Fallback", "Segoe UI", system-ui,
+    sans-serif;
+  --text:
+    "Red Hat Text", "Red Hat Text Fallback", "Segoe UI", system-ui, sans-serif;
+  --mono:
+    "Red Hat Mono", "Red Hat Mono Fallback", ui-monospace, Consolas, monospace;
+  scrollbar-gutter: stable;
+  --sun: #ffd23f;
+  --cobalt: #0057ff;
+  --navy: #0b1120;
+  --cyan: #00d4ff;
+  --coral: #ff6b4a;
+  scroll-padding-top: 96px;
+}
+body {
+  --bg: #fff;
+  --ink: #0b1120;
+  --body: #2b3446;
+  --mute: #51596b;
+  --rule: #dde2ea;
+  --control: #8a94a6;
+  --soft: #f4f6fa;
+  --blue: #0057ff;
+  --blue-hover: #0047d1;
+  --blue-press: #003aad;
+  --link: #0047d1;
+  --pick: #e7efff;
+  --code: #0b1120;
+  --code-rule: #253047;
+  --bad: #c42b0e;
+  --warn: #8a5a00;
+  --good: #1b8a5a;
+  --card: #fff;
+  --footer: #0b1120;
+  margin: 0;
+  background: var(--bg);
+  color: var(--body);
+  font: 400 17px/28px var(--text);
+  -webkit-font-smoothing: antialiased;
+  text-size-adjust: 100%;
+  -webkit-text-size-adjust: 100%;
+}
+body.dark {
+  color-scheme: dark;
+  --bg: #0b1120;
+  --ink: #f1f5fb;
+  --body: #cdd6e4;
+  --mute: #a9b4c8;
+  --rule: #253047;
+  --control: #5d6c88;
+  --soft: #131c30;
+  --blue: #1f6bff;
+  --blue-hover: #3b7dff;
+  --blue-press: #1559e0;
+  --link: #8fb8ff;
+  --pick: #182b52;
+  --code: #060b16;
+  --code-rule: #1d2840;
+  --bad: #ff8b72;
+  --warn: #ffd23f;
+  --good: #5fd9a0;
+  --card: #0f1729;
+  --footer: #060b16;
+}
+

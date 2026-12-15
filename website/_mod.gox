@@ -5,4 +5,5 @@ map {
     ui      -> "./core/components/"
     demos   -> "./core/demos/"
     pages   -> "./core/pages/"
+    css     -> "./core/theme/css/"
 }

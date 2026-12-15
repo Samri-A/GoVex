@@ -1,6 +1,9 @@
 mod demos
 
-import "time"
+import (
+    "time"
+    "website/core/theme"
+)
 
 export component BrowserBridge() {
     state asked = false
@@ -18,22 +21,22 @@ export component BrowserBridge() {
     }
 
     return (
-        <div class="stack">
-            <p class="lead">A Go handler asks the browser three questions, then works out your local time on the server.</p>
-            <div class="toolbar">
-                <button type="button" class="btn" onClick={ask}>Ask the browser</button>
+        <div style={theme.DemoStack}>
+            <p style={theme.DemoLead}>A Go handler asks the browser three questions, then works out your local time on the server.</p>
+            <div style={theme.DemoToolbar}>
+                <button type="button" style={theme.Btn} onClick={ask}>Ask the browser</button>
             </div>
             @go(if asked {
-                <dl class="facts">
-                    <div><dt>Language</dt><dd>{language}</dd></div>
-                    <div><dt>Window</dt><dd>{size}</dd></div>
-                    <div><dt>Server clock, your time zone</dt><dd>{clock}</dd></div>
-                </dl>
+                    <dl style={theme.DemoFacts}>
+                        <div><dt>Language</dt><dd>{language}</dd></div>
+                        <div><dt>Window</dt><dd>{size}</dd></div>
+                        <div><dt>Server clock, your time zone</dt><dd>{clock}</dd></div>
+                    </dl>
             } else {
-                <div class="empty">
-                    <strong>Nothing asked yet</strong>
-                    <span>Nothing is read until you press the button.</span>
-                </div>
+                    <div style={theme.DemoEmpty}>
+                        <strong>Nothing asked yet</strong>
+                        <span>Nothing is read until you press the button.</span>
+                    </div>
             })
         </div>
     )
