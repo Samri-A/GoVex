@@ -42,6 +42,19 @@ type parsedTarget struct {
 	ArchiveDownload string
 }
 
+// Package commands read and replace the same lockfile. Hold the project lock
+// from the first read through the last write, including any downloads.
+func lockPackages(dir string) (func(), error) {
+	path := filepath.Join(dir, ".govex-pkg.lock")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return nil, fmt.Errorf("another package command is running in %s", dir)
+		}
+		return nil, err
+	}
+	return func() { os.Remove(path) }, nil
+}
+
 // RunAdd implements `govex add <target> [--as <alias>] [dir]`.
 func RunAdd(args []string) error {
 	opts, err := parseAddArgs(args)
@@ -52,6 +65,12 @@ func RunAdd(args []string) error {
 	if err != nil {
 		return err
 	}
+	unlock, err := lockPackages(absDir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
 	if !hasModFile(absDir) {
 		return fmt.Errorf("no _mod.gox found in %s (run inside a GoVex project)", absDir)
 	}
@@ -253,14 +272,9 @@ func resolveTransitiveDeps(
 	sort.Strings(childAliases)
 
 	for _, childAlias := range childAliases {
-		childLP := childLock.Packages[childAlias]
-		childTarget := lockedPackageToTarget(childLP)
-		childPT, err := parsePackageTarget(childTarget)
+		childPT, err := parseLockedTarget(childLock.Packages[childAlias])
 		if err != nil {
 			return fmt.Errorf("transitive dependency %q: %w", childAlias, err)
-		}
-		if childLP.Version != "" {
-			childPT.Version = childLP.Version
 		}
 		info, err := addPackageRecursive(absDir, rootMF, childPT, "", true, lf, visiting)
 		if err != nil {
@@ -275,7 +289,7 @@ func resolveTransitiveDeps(
 	return nil
 }
 
-func lockedPackageToTarget(lp modfile.LockedPackage) string {
+func parseLockedTarget(lp modfile.LockedPackage) (parsedTarget, error) {
 	raw := lp.Source
 	if lp.Subpath != "" {
 		raw += "//" + lp.Subpath
@@ -283,7 +297,11 @@ func lockedPackageToTarget(lp modfile.LockedPackage) string {
 	if lp.Version != "" && !strings.HasPrefix(raw, "http://") && !strings.HasPrefix(raw, "https://") {
 		raw += "@" + lp.Version
 	}
-	return raw
+	pt, err := parsePackageTarget(raw)
+	if lp.Version != "" {
+		pt.Version = lp.Version
+	}
+	return pt, err
 }
 
 func findLockedByPath(lf *modfile.LockFile, relPath string) (string, modfile.LockedPackage, bool) {
@@ -310,18 +328,29 @@ func bindRootAlias(absDir string, rootMF *modfile.ModFile, alias, finalRelPath s
 }
 
 func loadRawModFile(dir string) (*modfile.ModFile, error) {
+	mf, _, err := readRawModFile(dir)
+	return mf, err
+}
+
+// readRawModFile skips path validation while package directories are changing.
+func readRawModFile(dir string) (*modfile.ModFile, string, error) {
 	for _, name := range []string{modfile.FileName, modfile.AltFileName} {
 		data, err := os.ReadFile(filepath.Join(dir, name))
-		if err == nil {
-			mf, parseErr := modfile.ParseWithName(name, string(data))
-			if parseErr != nil {
-				return nil, parseErr
-			}
-			mf.RootDir = dir
-			return mf, nil
+		if errors.Is(err, os.ErrNotExist) {
+			continue
 		}
+		if err != nil {
+			return nil, "", err
+		}
+		src := string(data)
+		mf, err := modfile.ParseWithName(name, src)
+		if err != nil {
+			return nil, "", err
+		}
+		mf.RootDir = dir
+		return mf, src, nil
 	}
-	return nil, fmt.Errorf("no %s found in %s", modfile.FileName, dir)
+	return nil, "", fmt.Errorf("no %s found in %s", modfile.FileName, dir)
 }
 
 // RunInstall implements `govex install [dir]`, restoring `.gox/pkg/` from `_mod.lock`.
@@ -334,6 +363,12 @@ func RunInstall(args []string) error {
 	if err != nil {
 		return err
 	}
+	unlock, err := lockPackages(absDir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
 	lf, err := modfile.LoadLock(absDir)
 	if err != nil {
 		return err
@@ -363,19 +398,9 @@ func RunInstall(args []string) error {
 			}
 		}
 
-		rawTarget := lp.Source
-		if lp.Subpath != "" {
-			rawTarget += "//" + lp.Subpath
-		}
-		if lp.Version != "" && !strings.HasPrefix(rawTarget, "http://") && !strings.HasPrefix(rawTarget, "https://") {
-			rawTarget += "@" + lp.Version
-		}
-		pt, err := parsePackageTarget(rawTarget)
+		pt, err := parseLockedTarget(lp)
 		if err != nil {
 			return fmt.Errorf("install %s: %w", alias, err)
-		}
-		if lp.Version != "" {
-			pt.Version = lp.Version
 		}
 
 		tmpDir, err := os.MkdirTemp(filepath.Join(absDir, ".gox"), "tmp-install-*")

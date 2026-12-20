@@ -315,3 +315,24 @@ func TestLockFileRoundTrip(t *testing.T) {
 		t.Fatalf("reloaded package = %+v, want %+v", got, lf.Packages["toast"])
 	}
 }
+
+func TestRemoveMapEntry(t *testing.T) {
+	for _, tc := range []struct{ src, want string }{
+		{"map {\r\n    // keep\r\n    card -> \"./card/\"\r\n}\r\n", "map {\r\n    // keep\r\n}\r\n"},
+		{`map {card -> "./card/",cards -> "./cards/"}`, `map {cards -> "./cards/"}`},
+		{`map {cards -> "./cards/";card -> "./card/" /* keep */;}`, `map {cards -> "./cards/"; /* keep */}`},
+		{"map {\n  card ->\n    \"./card/\"\n  root -> \"./App.gox\"\n}", "map {\n  root -> \"./App.gox\"\n}"},
+	} {
+		mf, err := Parse(tc.src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry, ok := mf.EntryFor("card")
+		if !ok {
+			t.Fatal("missing card alias")
+		}
+		if got := entry.RemoveFrom(tc.src); got != tc.want {
+			t.Errorf("removing card from %q: got %q, want %q", tc.src, got, tc.want)
+		}
+	}
+}

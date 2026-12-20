@@ -28,6 +28,25 @@ type Entry struct {
 	Line      int
 	Col       int
 	TargetCol int
+
+	// A comment can appear between the value and its separator.
+	start, valueEnd int
+	separator, end  int
+}
+
+// RemoveFrom cuts the entry out of the source it was parsed from. Remove
+// the whole line only when the entry was the only thing on it.
+func (e Entry) RemoveFrom(src string) string {
+	if e.separator < e.end {
+		src = src[:e.separator] + src[e.end:]
+	}
+	before, after := src[:e.start], src[e.valueEnd:]
+	lineStart := strings.LastIndexByte(before, '\n') + 1
+	tail, rest, newline := strings.Cut(after, "\n")
+	if newline && strings.TrimSpace(before[lineStart:]) == "" && strings.TrimSpace(tail) == "" {
+		return before[:lineStart] + rest
+	}
+	return before + after
 }
 
 // PkgMeta holds metadata for a reusable GoVex package declared via `pkg { ... }`.

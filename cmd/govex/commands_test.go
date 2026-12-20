@@ -74,6 +74,10 @@ func TestCLIArgumentErrors(t *testing.T) {
 		stdout, stderr string
 	}{
 		{"no command", nil, "Usage:", ""},
+		{"remove without alias", []string{"remove"}, "", "usage: govex remove"},
+		{"remove unknown flag", []string{"remove", "--all"}, "", "usage: govex remove"},
+		{"pkg without subcommand", []string{"pkg"}, "", "usage: govex pkg rm"},
+		{"pkg rm without alias", []string{"pkg", "rm"}, "", "usage: govex remove"},
 		{"unknown command", []string{"bogus"}, "Usage:", `unknown command "bogus"`},
 		{"parse without file", []string{"parse"}, "", "usage: govex parse"},
 		{"compile without file", []string{"compile"}, "", "usage: govex compile"},
@@ -333,5 +337,30 @@ func TestCliFmt(t *testing.T) {
 	}
 	if code, _, stderr := invokeCLI(t, "fmt", filepath.Join(root, "missing.gox"), "--check"); code != 1 || !strings.Contains(stderr, "Fmt Error") {
 		t.Fatalf("check missing file: exit=%d stderr=%q", code, stderr)
+	}
+}
+
+func TestCLIRemove(t *testing.T) {
+	for _, args := range [][]string{{"remove", "card"}, {"pkg", "rm", "card"}} {
+		dir := t.TempDir()
+		pkg := filepath.Join(dir, ".gox", "pkg", "card")
+		if err := os.MkdirAll(pkg, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for name, data := range map[string]string{
+			"_mod.gox":  `map {card -> "./.gox/pkg/card/"}`,
+			"_mod.lock": `{"version":1,"packages":{"card":{"path":".gox/pkg/card"}}}`,
+		} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		code, out, errOut := invokeCLI(t, append(args, dir)...)
+		if code != 0 || !strings.Contains(out, "card") || errOut != "" {
+			t.Fatalf("%v: exit %d, stdout %q, stderr %q", args, code, out, errOut)
+		}
+		if _, err := os.Stat(pkg); !os.IsNotExist(err) {
+			t.Errorf("%v: package directory still present: %v", args, err)
+		}
 	}
 }

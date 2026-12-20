@@ -73,67 +73,65 @@ func ParseWithName(fileName, src string) (*ModFile, error) {
 	return mf, nil
 }
 
-func (p *modParser) parseBlockEntry(blockName string) (key string, line, col int, val string, valCol int, done bool, err error) {
+func (p *modParser) parseBlockEntry(blockName string) (Entry, bool, error) {
 	if err := p.skipWhitespaceAndComments(); err != nil {
-		return "", 0, 0, "", 0, false, err
+		return Entry{}, false, err
 	}
 	if p.eof() {
-		return "", 0, 0, "", 0, false, p.errf("unterminated %q block: missing '}'", blockName)
+		return Entry{}, false, p.errf("unterminated %q block: missing '}'", blockName)
 	}
 	if p.consume('}') {
-		return "", 0, 0, "", 0, true, nil
+		return Entry{}, true, nil
 	}
 
-	line, col = p.line, p.col
-	key = p.readIdent()
-	if key == "" {
-		return "", 0, 0, "", 0, false, p.errf("expected identifier in %s block", blockName)
+	entry := Entry{Line: p.line, Col: p.col, start: p.pos}
+	entry.Alias = p.readIdent()
+	if entry.Alias == "" {
+		return Entry{}, false, p.errf("expected identifier in %s block", blockName)
 	}
 	if err := p.skipWhitespaceAndComments(); err != nil {
-		return "", 0, 0, "", 0, false, err
+		return Entry{}, false, err
 	}
 	if !p.consumeString("->") {
-		return "", 0, 0, "", 0, false, p.errf("expected '->' after %q", key)
+		return Entry{}, false, p.errf("expected '->' after %q", entry.Alias)
 	}
 	if err := p.skipWhitespaceAndComments(); err != nil {
-		return "", 0, 0, "", 0, false, err
+		return Entry{}, false, err
 	}
-	valCol = p.col
-	val, err = p.readQuotedString()
+	entry.TargetCol = p.col
+	value, err := p.readQuotedString()
 	if err != nil {
-		return "", 0, 0, "", 0, false, err
+		return Entry{}, false, err
 	}
+	entry.Target = value
+	entry.valueEnd = p.pos
 	if err := p.skipWhitespaceAndComments(); err != nil {
-		return "", 0, 0, "", 0, false, err
+		return Entry{}, false, err
 	}
+	entry.separator = p.pos
 	p.consume(',')
 	p.consume(';')
-	return key, line, col, val, valCol, false, nil
+	entry.end = p.pos
+	return entry, false, nil
 }
 
 func (p *modParser) parseMapBlock(mf *ModFile, errs *diag.List) error {
 	definedLine := make(map[string]int)
 	for {
-		alias, aliasLine, aliasCol, target, targetCol, done, err := p.parseBlockEntry("map")
+		entry, done, err := p.parseBlockEntry("map")
 		if err != nil {
 			return err
 		}
 		if done {
 			return nil
 		}
-		if d := validateAliasKey(mf.FileName, alias, aliasLine, aliasCol, definedLine); d != nil {
+		if d := validateAliasKey(mf.FileName, entry.Alias, entry.Line, entry.Col, definedLine); d != nil {
 			*errs = append(*errs, *d)
 		} else {
-			definedLine[alias] = aliasLine
-			mf.Aliases[alias] = target
+			definedLine[entry.Alias] = entry.Line
+			mf.Aliases[entry.Alias] = entry.Target
 		}
-		mf.Entries = append(mf.Entries, Entry{
-			Alias:     alias,
-			Target:    target,
-			Line:      aliasLine,
-			Col:       aliasCol,
-			TargetCol: targetCol,
-		})
+		mf.Entries = append(mf.Entries, entry)
 	}
 }
 
@@ -142,36 +140,37 @@ func (p *modParser) parsePkgBlock(mf *ModFile, blockLine int, errs *diag.List) e
 	seenKeys := make(map[string]int)
 
 	for {
-		key, keyLine, keyCol, val, valCol, done, err := p.parseBlockEntry("pkg")
+		entry, done, err := p.parseBlockEntry("pkg")
 		if err != nil {
 			return err
 		}
 		if done {
 			break
 		}
+		key := entry.Alias
 		if prev, dup := seenKeys[key]; dup {
 			*errs = append(*errs, diag.Diagnostic{
 				File:     mf.FileName,
-				Line:     keyLine,
-				Col:      keyCol,
+				Line:     entry.Line,
+				Col:      entry.Col,
 				Code:     "E014",
 				Severity: diag.Error,
 				Message:  fmt.Sprintf("duplicate pkg field %q (already defined at line %d)", key, prev),
 			})
 			continue
 		}
-		seenKeys[key] = keyLine
+		seenKeys[key] = entry.Line
 		switch key {
 		case "name":
-			meta.Name = val
+			meta.Name = entry.Target
 		case "entry":
-			meta.Entry = val
-			meta.EntryCol = valCol
+			meta.Entry = entry.Target
+			meta.EntryCol = entry.TargetCol
 		default:
 			*errs = append(*errs, diag.Diagnostic{
 				File:     mf.FileName,
-				Line:     keyLine,
-				Col:      keyCol,
+				Line:     entry.Line,
+				Col:      entry.Col,
 				Code:     "E015",
 				Severity: diag.Error,
 				Message:  fmt.Sprintf("unknown pkg field %q (allowed: name, entry)", key),
